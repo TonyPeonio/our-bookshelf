@@ -21,7 +21,7 @@ export function ImportPanel({ lib, start, onClose }: { lib: Library; start: Impo
         <ul className="doors">
           <Door title="A book log" text="An Excel file or CSV, laid out however you like. Goodreads and StoryGraph exports work too." onClick={() => setFrom('log')} />
           <Door title="Libby" text="Everything you’ve borrowed, from your Libby timeline." onClick={() => setFrom('libby')} />
-          <Door title="Kindle and Kindle Unlimited" text="Your Kindle library, with Kindle Unlimited loans marked." onClick={() => setFrom('kindle')} />
+          <Door title="Kindle and Kindle Unlimited" text="Your Kindle library, with Kindle Unlimited loans marked. Amazon now calls it Kindle+." onClick={() => setFrom('kindle')} />
         </ul>
       )}
       {from === 'log' && <FromLog lib={lib} onBack={back} onDone={onClose} />}
@@ -328,6 +328,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
   const [parsed, setParsed] = useState<ReturnType<typeof parseKindle> | null>(null)
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
   const [bought, setBought] = useState(true)
+  const [loanMarks, setLoanMarks] = useState<string[]>([])
   const [problem, setProblem] = useState('')
   const bookmark = useRef<HTMLAnchorElement>(null)
   // React refuses javascript: links, rightly. This one is ours, and only ever dragged to the bookmarks bar.
@@ -354,8 +355,21 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
         <div className="row wrap">
           <Whose lib={lib} value={reader} onChange={setReader} label="Whose Kindle is this?" />
           <Tick checked={bought} onChange={setBought}>Include books bought on Kindle, not just Kindle Unlimited</Tick>
+          {parsed.marks.map(({ mark, count }) => (
+            <Tick
+              key={mark} checked={loanMarks.includes(mark)}
+              onChange={(on) => {
+                const next = on ? [...loanMarks, mark] : loanMarks.filter((m) => m !== mark)
+                setLoanMarks(next)
+                setParsed(parseKindle(text, reader, next))
+              }}
+            >
+              {count === 1 ? 'The book' : `The ${count} books`} Amazon marks “{mark}” {count === 1 ? 'is a Kindle Unlimited loan' : 'are Kindle Unlimited loans'}
+            </Tick>
+          ))}
         </div>
-        <Preview key={String(bought) + reader} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
+        {!parsed.kuNow.length && <p className="soft">No Kindle Unlimited loans were found in this list.</p>}
+        <Preview key={String(bought) + reader + loanMarks.join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
       </>
     )
   }
@@ -365,7 +379,8 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
       <ol className="steps">
         <li>
           On a computer, drag this to your bookmarks bar:{' '}
-          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle shelf</a>
+          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle shelf</a>{' '}
+          If you can’t see the bar, press Ctrl+Shift+B.
         </li>
         <li>Open <a href="https://read.amazon.com/kindle-library" target="_blank" rel="noreferrer">your Kindle library</a> and sign in if it asks.</li>
         <li>Click the bookmark, wait for it to finish, and press <b>Copy my list</b>.</li>

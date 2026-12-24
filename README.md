@@ -48,6 +48,8 @@ For newer loans, export again in Libby. The link stays the same, so then you onl
 
 ### Kindle and Kindle Unlimited
 
+Amazon renamed Kindle Unlimited to Kindle+ in October 2026. The site knows both names.
+
 Amazon has no official way to connect. This uses a small bookmark that you click while signed in to your Kindle library in a computer's browser. It copies your own list for you to paste in. Your Amazon password never comes near this site.
 
 It relies on the way Amazon's own page works, so it could stop working if Amazon changes that page. Amazon doesn't offer or support this, so check that you are comfortable with its terms of use.

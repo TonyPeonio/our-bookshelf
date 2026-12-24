@@ -47,10 +47,12 @@ export function kindleHelper() {
   const run = async () => {
     say('Reading your Kindle library.')
     const items = await list('')
-    let ku = items.filter((b) => /unlimited/i.test(b.originType || '')).map((b) => b.asin)
-    if (!ku.length) {
-      // Fall back to the page's own Kindle Unlimited filter, unless Amazon ignored it and sent everything.
-      const some = await list('&originType=KINDLE_UNLIMITED').catch(() => [])
+    // Amazon renamed Kindle Unlimited to Kindle+ in October 2026, so look for either name.
+    let ku = items.filter((b) => /unlimited|kindle.?(plus|\+)/i.test(b.originType || '')).map((b) => b.asin)
+    for (const name of ['KINDLE_UNLIMITED', 'KINDLE_PLUS']) {
+      if (ku.length) break
+      // Fall back to asking for only those, unless Amazon ignored that and sent everything.
+      const some = await list('&originType=' + name).catch(() => [])
       if (some.length < items.length) ku = some.map((b) => b.asin)
     }
     const text = JSON.stringify({ from: 'bookshelf', v: 1, items, ku })

@@ -146,7 +146,7 @@ test('the Kindle bookmark reads a library page by page and marks Kindle Unlimite
   const amazon = await context.newPage()
   const rows = Array.from({ length: 60 }, (_, i) => ({
     asin: `B0TEST${String(i).padStart(4, '0')}`, title: `Pretend Kindle Book ${i + 1}`, authors: ['Writer, Some:'], resourceType: 'EBOOK',
-    originType: i % 20 === 0 ? 'KINDLE_UNLIMITED' : 'PURCHASE', percentageRead: i === 0 ? 40 : 0, productUrl: '', webReaderUrl: '',
+    originType: i === 0 ? 'KINDLE_UNLIMITED' : i % 20 === 0 ? 'KINDLE_PLUS' : i === 7 ? 'PRIME' : 'PURCHASE', percentageRead: i === 0 ? 40 : 0, productUrl: '', webReaderUrl: '',
   }))
   await amazon.route('https://read.amazon.com/**', (r) => {
     const url = new URL(r.request().url())
@@ -167,12 +167,36 @@ test('the Kindle bookmark reads a library page by page and marks Kindle Unlimite
   await page.getByText('60 books to add.').waitFor()
   await page.getByLabel('Include books bought on Kindle').uncheck()
   await page.getByText('3 books to add.').waitFor()
+  // A word we don't know is left to the reader.
+  const prime = page.getByLabel('The book Amazon marks “PRIME” is a Kindle Unlimited loan')
+  await prime.check()
+  await page.getByText('4 books to add.').waitFor()
   await picture(page, 'kindle-preview')
+  await prime.uncheck()
+  await page.getByText('3 books to add.').waitFor()
   await page.getByRole('button', { name: 'Bring in 3 books' }).click()
   await page.getByText('3 books joined the shelf').waitFor()
   const show = page.locator('.tools select').first()
   await show.selectOption({ label: await show.locator('option', { hasText: /Unlimited/ }).textContent() })
   await page.getByText(/^Showing 3 of/).waitFor()
+})
+
+test('the Kindle bookmark asks for the loans by either name when the books aren’t marked', async () => {
+  await bringIn('Kindle and Kindle Unlimited')
+  const bookmark = await page.locator('a.bookmark').getAttribute('href')
+  await page.keyboard.press('Escape')
+  const amazon = await page.context().newPage()
+  const rows = Array.from({ length: 9 }, (_, i) => ({ asin: 'B0PLAIN' + i, title: 'Plain Book ' + i, authors: [] }))
+  await amazon.route('https://read.amazon.com/**', (r) => {
+    const url = new URL(r.request().url())
+    if (!url.pathname.endsWith('/search')) return r.fulfill({ contentType: 'text/html', body: '<h1>Kindle library</h1>' })
+    // The old name is ignored, so everything comes back.
+    return r.fulfill({ json: { itemsList: url.searchParams.get('originType') === 'KINDLE_PLUS' ? rows.slice(0, 2) : rows, paginationToken: null } })
+  })
+  await amazon.goto('https://read.amazon.com/kindle-library')
+  await amazon.evaluate(decodeURIComponent(bookmark.slice('javascript:'.length)))
+  await amazon.getByText('9 books, 2 from Kindle Unlimited.').waitFor()
+  await amazon.close()
 })
 
 test('nothing went wrong behind the scenes', () => assert.deepEqual(page.troubles, []))

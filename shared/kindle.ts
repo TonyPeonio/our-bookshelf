@@ -24,8 +24,17 @@ export function kindleAuthors(raw: KindleRow['authors']): string {
   return [...new Set(names)].slice(0, 3).join(', ')
 }
 
-/** Reads what the Kindle helper copied. */
-export function parseKindle(text: string, reader: ReaderId): { books: KindleBook[]; kuNow: string[] } {
+/** A word Amazon puts on some books that isn't one we know, and how many books have it. */
+export interface KindleMark {
+  mark: string
+  count: number
+}
+
+/** Kindle Unlimited has been called Kindle+ since October 2026. */
+const LOAN = /unlimited|kindle.?(plus|\+)/i
+
+/** Reads what the Kindle helper copied. `loanMarks` are other words that mean Kindle Unlimited, if Amazon renames it again. */
+export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[] } {
   let rows: KindleRow[]
   let ku: string[] = []
   try {
@@ -39,11 +48,14 @@ export function parseKindle(text: string, reader: ReaderId): { books: KindleBook
   const unlimited = new Set(ku)
   const seen = new Set<string>()
   const books: KindleBook[] = []
+  const marks = new Map<string, number>()
   for (const r of rows) {
     if (!r.asin || !r.title || seen.has(r.asin) || /sample/i.test(r.resourceType ?? '')) continue
     seen.add(r.asin)
-    const isKu = unlimited.has(r.asin) || /unlimited/i.test(r.originType ?? '')
-    if (isKu) unlimited.add(r.asin)
+    const mark = String(r.originType ?? '').slice(0, 40)
+    const known = unlimited.has(r.asin) || LOAN.test(mark)
+    if (!known && mark && !/^purchased?$/i.test(mark)) marks.set(mark, (marks.get(mark) ?? 0) + 1)
+    const isKu = known || loanMarks.includes(mark)
     const percent = Math.max(0, Math.min(100, Math.round(Number(r.percentageRead) || 0)))
     books.push({
       ...splitSeries(r.title),
@@ -60,5 +72,5 @@ export function parseKindle(text: string, reader: ReaderId): { books: KindleBook
       status: percent >= 95 ? 'read' : isKu && percent > 0 ? 'reading' : null,
     })
   }
-  return { books, kuNow: books.filter((b) => b.kind === 'ku').map((b) => b.externalId) }
+  return { books, kuNow: books.filter((b) => b.kind === 'ku').map((b) => b.externalId), marks: [...marks].map(([mark, count]) => ({ mark, count })) }
 }

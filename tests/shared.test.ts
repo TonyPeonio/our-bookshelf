@@ -201,6 +201,14 @@ describe('Kindle', () => {
     expect(books[1]).toMatchObject({ kind: 'ku', status: 'reading', readers: [2] })
     expect(kuNow).toEqual(['B2'])
   })
+  it('knows the newer name, and asks about words it has not seen', () => {
+    const marks = ['KINDLE_PLUS', 'KindlePlus', 'Kindle+', 'PRIME', 'PRIME', 'PURCHASE', undefined]
+    const text = JSON.stringify({ items: marks.map((originType, i) => ({ asin: 'B' + i, title: 'Book ' + i, originType })), ku: [] })
+    const list = parseKindle(text, 1)
+    expect(list.kuNow).toEqual(['B0', 'B1', 'B2'])
+    expect(list.marks).toEqual([{ mark: 'PRIME', count: 2 }])
+    expect(parseKindle(text, 1, ['PRIME']).kuNow).toEqual(['B0', 'B1', 'B2', 'B3', 'B4'])
+  })
   it('untangles author names', () => {
     expect(kindleAuthors(['Pratchett, Terry:Gaiman, Neil:'])).toBe('Terry Pratchett, Neil Gaiman')
   })
