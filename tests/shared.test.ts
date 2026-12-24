@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest'
+import { parseCsv } from '../shared/csv.ts'
+import { parseDay, sayDay } from '../shared/dates.ts'
+import { pickGenre } from '../shared/genre.ts'
+import { toIsbn13 } from '../shared/isbn.ts'
+import { kindleAuthors, parseKindle } from '../shared/kindle.ts'
+import { parseLibby } from '../shared/libby.ts'
+import { guessMapping, logToItems, readLog, readStatus, type Cell, type LogSheet } from '../shared/log.ts'
+import { authorKey, ShelfIndex, splitSeries, surname } from '../shared/match.ts'
+import { mergeReading, planImport, fingerprint } from '../shared/plan.ts'
+import type { ImportItem, Reader } from '../shared/types.ts'
+
+const readers: Reader[] = [
+  { id: 1, name: 'Wren', ribbon: 'berry', charm: 'leaf' },
+  { id: 2, name: 'Rowan', ribbon: 'lagoon', charm: 'moon' },
+]
+
+describe('surnames', () => {
+  it.each([
+    ['Ursula K. Le Guin', 'Le Guin'], ['Daphne du Maurier', 'du Maurier'], ['Kurt Vonnegut Jr.', 'Vonnegut'], ['Emily St. John Mandel', 'Mandel'],
+    ['Neil Gaiman, Terry Pratchett', 'Gaiman'], ['Ludwig van der Berg', 'van der Berg'], ['Voltaire', 'Voltaire'], ['', ''],
+  ])('%s is shelved as %s', (name, last) => expect(surname(name)).toBe(last))
+})
+
+describe('ISBN', () => {
+  it('accepts every way people write them', () => {
+    expect(toIsbn13('978-0-547-92822-7')).toBe('9780547928227')
+    expect(toIsbn13('054792822X')).toBe('9780547928227')
+    expect(toIsbn13(9780547928227)).toBe('9780547928227')
+    expect(toIsbn13('="9780547928227"')).toBe('9780547928227')
+    expect(toIsbn13(345339681)).toBe('9780345339683')
+  })
+  it('refuses store barcodes and typos', () => {
+    expect(toIsbn13('012345678905')).toBeNull()
+    expect(toIsbn13('9780547928228')).toBeNull()
+    expect(toIsbn13('')).toBeNull()
+    expect(toIsbn13(null)).toBeNull()
+  })
+})
+
+describe('recognising the same book', () => {
+  const index = new ShelfIndex([
+    { id: 'hobbit', title: 'The Hobbit', authors: 'J.R.R. Tolkien', isbn: '9780547928227' },
+    { id: 'educated', title: 'Educated: A Memoir', authors: 'Tara Westover', isbn: null },
+    { id: 'thrawn', title: 'Star Wars: Thrawn', authors: 'Timothy Zahn', isbn: null },
+    { id: 'left', title: 'The Left Hand of Darkness', authors: 'Ursula K. Le Guin', isbn: null },
+    { id: 'emma', title: 'Emma', authors: 'Jane Austen', isbn: null },
+  ])
+  const find = (title: string, authors = '', isbn: string | null = null) => index.find({ title, authors, isbn })
+
+  it('matches across spellings', () => {
+    expect(find('Hobbit, The', 'Tolkien, J.R.R.')).toBe('hobbit')
+    expect(find('the hobbit')).toBe('hobbit')
+    expect(find('Something else entirely', 'Nobody', '9780547928227')).toBe('hobbit')
+    expect(find('Educated', 'Tara Westover')).toBe('educated')
+    expect(find('Left Hand of Darkness (Hainish Cycle, #4)', 'Le Guin, Ursula K.')).toBe('left')
+  })
+  it('keeps different books apart', () => {
+    expect(find('Star Wars: Dark Force Rising', 'Timothy Zahn')).toBeNull()
+    expect(find('Emma', 'Alexander McCall Smith')).toBeNull()
+    expect(find('Educated')).toBeNull()
+  })
+  it('reads author names either way round', () => {
+    for (const n of ['Ursula K. Le Guin', 'Le Guin, Ursula K.', 'Ursula K. Le Guin; Someone Else']) expect(authorKey(n)).toBe('guin')
+    expect(authorKey('Terry Pratchett and Neil Gaiman')).toBe('pratchett')
+    expect(authorKey('Gabriel García Márquez')).toBe('marquez')
+  })
+  it('pulls the series out of a title', () => {
+    expect(splitSeries('The Way of Kings (The Stormlight Archive, #1)')).toEqual({ title: 'The Way of Kings', series: 'The Stormlight Archive', seriesNo: '1' })
+    expect(splitSeries('A Court of Thorns and Roses (A Court of Thorns and Roses Book 1)').seriesNo).toBe('1')
+    expect(splitSeries('Dune').series).toBeNull()
+  })
+})
+
+describe('dates', () => {
+  it('understands how people log them', () => {
+    expect(parseDay(new Date(Date.UTC(2024, 2, 18)))).toBe('2024-03-18')
+    expect(parseDay('3/18/2024')).toBe('2024-03-18')
+    expect(parseDay('18/3/24', { dayFirst: true })).toBe('2024-03-18')
+    expect(parseDay('March 18, 2024')).toBe('2024-03-18')
+    expect(parseDay('18th Mar 2024')).toBe('2024-03-18')
+    expect(parseDay('Mar 2024')).toBe('2024-03')
+    expect(parseDay('March', { yearHint: 2023 })).toBe('2023-03')
+    expect(parseDay(2022)).toBe('2022')
+    expect(parseDay(45369)).toBe('2024-03-18')
+    expect(parseDay('2/30/2024')).toBeNull()
+    expect(parseDay('soon')).toBeNull()
+  })
+  it('says them back', () => {
+    expect(sayDay('2024-03-18')).toBe('18 March 2024')
+    expect(sayDay('2024-03')).toBe('March 2024')
+  })
+})
+
+describe('book log', () => {
+  const load = (name: string, rows: Cell[][]) => readLog({ name, rows }) as LogSheet
+  const convert = (sheets: LogSheet[], fallback: 'read' | 'want' = 'read') =>
+    logToItems(sheets, guessMapping(sheets), { readers, reader: 1, fallback })
+
+  it('reads a tidy log', () => {
+    const sheet = load('Books', [
+      ['Title', 'Author', 'Date Started', 'Date Finished', 'Rating', 'Pages', 'Genre', 'Notes'],
+      ['Piranesi', 'Susanna Clarke', new Date(Date.UTC(2024, 0, 2)), new Date(Date.UTC(2024, 0, 9)), 5, 245, 'Fantasy', 'Loved the statues'],
+      ['Circe', 'Madeline Miller', null, null, 3.5, 393, 'Fantasy', null],
+    ])
+    const [a, b] = convert([sheet])
+    expect(a).toMatchObject({ title: 'Piranesi', authors: 'Susanna Clarke', startedOn: '2024-01-02', finishedOn: '2024-01-09', rating: 10, pages: 245, status: 'read', note: 'Loved the statues', readers: [1] })
+    expect(b).toMatchObject({ title: 'Circe', rating: 7, status: 'read', finishedOn: null })
+  })
+
+  it('copes with a heading above the table, yearly tabs and odd columns', () => {
+    const y23 = load('2023', [["Wren's reading 2023!"], [], ['#', 'Book', 'By', 'Month', 'Stars'], [1, 'Emma', 'Austen, Jane', 'March', '★★★★'], [2, 'Dracula', 'Bram Stoker', null, '★★½'], ['Total', 2]])
+    const tbr = load('TBR', [['Book', 'By'], ['Middlemarch', 'George Eliot']])
+    const items = convert([y23, tbr])
+    expect(items).toHaveLength(3)
+    expect(items[0]).toMatchObject({ title: 'Emma', authors: 'Jane Austen', finishedOn: '2023-03', rating: 8, status: 'read' })
+    expect(items[1]).toMatchObject({ finishedOn: '2023', rating: 5 })
+    expect(items[2]).toMatchObject({ title: 'Middlemarch', status: 'want', finishedOn: null })
+  })
+
+  it('reads a Goodreads export', () => {
+    const [head, ...rows] = parseCsv(
+      'Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,Average Rating,Publisher,Binding,Number of Pages,Year Published,Date Read,Date Added,Exclusive Shelf,My Review,Read Count,Owned Copies\n' +
+        '1,"The Name of the Wind (The Kingkiller Chronicle, #1)",Patrick Rothfuss,"Rothfuss, Patrick",,"=""0756404746""","=""9780756404741""",4,4.52,DAW,Paperback,722,2008,2021/06/14,2021/05/01,read,"Good, ""slow""",1,0\n' +
+        '2,Babel,R.F. Kuang,"Kuang, R.F.",,"=""""","=""""",0,4.1,Voyager,Hardcover,545,2022,,2023/01/01,to-read,,0,0\n',
+    )
+    const items = convert([load('goodreads', [head, ...rows])])
+    expect(items[0]).toMatchObject({ title: 'The Name of the Wind', series: 'The Kingkiller Chronicle', isbn: '9780756404741', rating: 8, pages: 722, year: 2008, finishedOn: '2021-06-14', status: 'read', note: 'Good, "slow"' })
+    expect(items[1]).toMatchObject({ title: 'Babel', status: 'want', rating: null, isbn: null })
+  })
+
+  it('knows a Read column of dates from a Read column of ticks', () => {
+    const dates = load('a', [['Title', 'Author', 'Read'], ['Emma', 'Jane Austen', '1/2/2024'], ['Dune', 'Frank Herbert', '13/2/2024']])
+    expect(guessMapping([dates]).Read).toBe('finished')
+    expect(convert([dates])[1].finishedOn).toBe('2024-02-13')
+    const ticks = load('b', [['Title', 'Author', 'Read'], ['Emma', 'Jane Austen', 'x'], ['Dune', 'Frank Herbert', 'no']])
+    expect(convert([ticks]).map((i) => i.status)).toEqual(['read', 'want'])
+  })
+
+  it('uses a column that says who read it', () => {
+    const s = load('a', [['Title', 'Author', 'Who'], ['Emma', 'Jane Austen', 'Rowan'], ['Dune', 'Frank Herbert', 'both'], ['Circe', 'Madeline Miller', '']])
+    expect(convert([s]).map((i) => i.readers)).toEqual([[2], [1, 2], [1]])
+  })
+
+  it('scales ratings out of ten and folds re-reads together', () => {
+    const s = load('a', [['Title', 'Author', 'Score', 'Finished'], ['Emma', 'Jane Austen', 9, '1/5/2020'], ['Dune', 'Frank Herbert', 4, '2/5/2020'], ['Emma', 'Jane Austen', null, '1/5/2024']])
+    const items = convert([s])
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({ rating: 9, finishedOn: '2024-01-05' })
+    expect(items[1].rating).toBe(4)
+  })
+
+  it('finds titles even without headings', () => {
+    const s = load('a', [['Wuthering Heights', 5], ['The Secret Garden', 4], ['A Room with a View', 3]])
+    expect(convert([s]).map((i) => i.title)).toEqual(['Wuthering Heights', 'The Secret Garden', 'A Room with a View'])
+  })
+
+  it('understands status words', () => {
+    const say = (s: string) => readStatus(s)
+    expect(['Finished', 'to-read', 'TBR', 'Currently Reading', 'DNF', 'Yes', 'unread', 'banana'].map(say)).toEqual(['read', 'want', 'want', 'reading', 'stopped', 'read', 'want', null])
+  })
+})
+
+describe('Libby', () => {
+  const at = (d: string) => new Date(d + 'T18:00:00').getTime()
+  const event = (title: string, activity: string, day: string, extra = {}) => ({
+    title: { text: title, url: 'https://share.libbyapp.com/title/1' }, author: 'Ann Patchett', isbn: '9780547928227', timestamp: at(day), activity,
+    details: activity === 'Borrowed' ? '21 days' : '', cover: { url: 'https://img1.od-cdn.com/x.jpg', format: 'ebook' }, ...extra,
+  })
+  it('folds events into loans', () => {
+    const text = JSON.stringify({ version: 1, timeline: [
+      event('Tom Lake', 'Returned', '2024-03-15'), event('Tom Lake', 'Borrowed', '2024-03-01'),
+      event('Commonwealth', 'Borrowed', '2024-06-01', { isbn: '' }), event('Bel Canto', 'Placed on hold', '2024-06-02', { isbn: '' }),
+    ] })
+    const loans = parseLibby(text, 1, '2024-06-05')
+    const by = (t: string) => loans.find((l) => l.title === t)!
+    expect(loans).toHaveLength(3)
+    expect(by('Tom Lake')).toMatchObject({ returned: true, current: false, status: null, startedOn: '2024-03-01', finishedOn: '2024-03-15' })
+    expect(by('Commonwealth')).toMatchObject({ current: true, dueOn: '2024-06-22', status: 'reading', returned: false })
+    expect(by('Bel Canto')).toMatchObject({ status: 'want', returned: false, current: false })
+    expect(parseLibby(text, 1, '2024-08-01').find((l) => l.title === 'Commonwealth')).toMatchObject({ current: false, returned: true })
+  })
+  it('reads the spreadsheet version', () => {
+    const loans = parseLibby('cover,title,author,publisher,ISBN,timestamp,activity,details,library\nhttps://img1.od-cdn.com/x.jpg,"Tom Lake, a novel",Ann Patchett,Harper,9780547928227,"March 01, 2024 18:22",Borrowed,21 days,City Library\n', 2, '2024-08-01')
+    expect(loans[0]).toMatchObject({ title: 'Tom Lake, a novel', startedOn: '2024-03-01', returned: true, readers: [2] })
+  })
+  it('explains itself when the file is something else', () => {
+    expect(() => parseLibby('{"a":1}', 1)).toThrow(/Libby timeline/)
+  })
+})
+
+describe('Kindle', () => {
+  it('tells Kindle Unlimited from bought books', () => {
+    const { books, kuNow } = parseKindle(JSON.stringify({ items: [
+      { asin: 'B1', title: 'Fourth Wing (The Empyrean Book 1)', authors: ['Yarros, Rebecca:'], originType: 'PURCHASE', percentageRead: 98, productUrl: 'https://m.media-amazon.com/images/I/x.jpg' },
+      { asin: 'B2', title: 'Legends & Lattes', authors: ['Baldree, Travis:'], originType: 'KINDLE_UNLIMITED', percentageRead: 40 },
+      { asin: 'B3', title: 'A Sample', resourceType: 'EBOOK_SAMPLE' }, { asin: 'B2', title: 'Legends & Lattes' },
+    ], ku: [] }), 2)
+    expect(books).toHaveLength(2)
+    expect(books[0]).toMatchObject({ kind: 'kindle', status: 'read', series: 'The Empyrean', authors: 'Rebecca Yarros' })
+    expect(books[1]).toMatchObject({ kind: 'ku', status: 'reading', readers: [2] })
+    expect(kuNow).toEqual(['B2'])
+  })
+  it('untangles author names', () => {
+    expect(kindleAuthors(['Pratchett, Terry:Gaiman, Neil:'])).toBe('Terry Pratchett, Neil Gaiman')
+  })
+})
+
+describe('planning an import', () => {
+  const item = (title: string, extra: Partial<ImportItem> = {}): ImportItem => ({ kind: 'log', externalId: title, title, authors: 'Jane Austen', readers: [1], status: 'read', ...extra })
+  const shelf = [
+    { id: 'emma', title: 'Emma', authors: 'Jane Austen', isbn: null },
+    { id: 'gone', title: 'Persuasion', authors: 'Jane Austen', isbn: null, removed: true },
+  ]
+  it('adds, updates, skips and respects removals', () => {
+    const known = [{ kind: 'log', externalId: 'Emma', bookId: 'emma', seen: fingerprint(item('Emma')) }]
+    const steps = planImport(shelf, known, [item('Emma'), item('Emma', { rating: 9 }), item('Persuasion'), item('Lady Susan'), item('Lady Susan', { externalId: 'again' })])
+    expect(steps.map((s) => s.do)).toEqual(['same', 'update', 'leave', 'add', 'update'])
+    expect(steps[3].bookId).toBe(steps[4].bookId)
+  })
+  it('lets the log correct itself, but never lets a loan undo a finished book', () => {
+    const old = { status: 'read' as const, startedOn: null, finishedOn: '2024-01-01', rating: 6, note: 'mine' }
+    expect(mergeReading(old, item('Emma', { rating: 9 }))).toMatchObject({ rating: 9, finishedOn: '2024-01-01', note: 'mine' })
+    expect(mergeReading(old, item('Emma', { kind: 'libby', status: 'reading', startedOn: '2023-12-01' }))).toMatchObject({ status: 'read', rating: 6, startedOn: '2023-12-01' })
+    expect(mergeReading(null, item('Emma', { status: null }))).toBeNull()
+  })
+})
+
+it('chooses one genre from many subjects', () => {
+  expect(pickGenre(['Fantasy', 'Arkenstone', 'juvenile fantasy'])).toBe('Fantasy')
+  expect(pickGenre(['English literature'])).toBe('Fiction')
+  expect(pickGenre([])).toBeNull()
+})

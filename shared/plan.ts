@@ -1,0 +1,86 @@
+import { hash, ShelfIndex, type Matchable } from './match.ts'
+import type { ImportItem, ReadingFields, Status } from './types.ts'
+
+export interface ShelfBook extends Matchable {
+  removed?: boolean
+}
+
+export interface KnownSource {
+  kind: string
+  externalId: string
+  bookId: string
+  seen: string | null
+}
+
+export interface Step {
+  /**
+   * add: a new book. update: a book you have, with news. same: nothing changed since last time.
+   * leave: you took this book off the shelf, so an import doesn't bring it back.
+   */
+  do: 'add' | 'update' | 'same' | 'leave'
+  item: ImportItem
+  bookId: string
+}
+
+/** Everything the import says about a row, so an untouched row can be skipped next time. */
+export function fingerprint(i: ImportItem): string {
+  return hash(
+    JSON.stringify([
+      i.title, i.authors, i.series ?? '', i.seriesNo ?? '', i.isbn ?? '', i.pages ?? '', i.format ?? '', i.readers,
+      i.status ?? '', i.startedOn ?? '', i.finishedOn ?? '', i.rating ?? '', i.note ?? '', i.current ?? true,
+      i.dueOn ?? '', i.atHome ?? false,
+    ]),
+  ).toString(36)
+}
+
+/** Decides what an import will do. The preview and the server both use this, so they agree. */
+export function planImport(
+  books: ShelfBook[],
+  sources: KnownSource[],
+  items: ImportItem[],
+  newId: () => string = () => crypto.randomUUID(),
+): Step[] {
+  const removed = new Set(books.filter((b) => b.removed).map((b) => b.id))
+  // Books still on the shelf are indexed first, so they win over a removed copy of the same book.
+  const index = new ShelfIndex([...books].sort((a, b) => Number(!!a.removed) - Number(!!b.removed)))
+  const known = new Map(sources.map((s) => [s.kind + '\n' + s.externalId, s]))
+  return items.map((item) => {
+    const source = known.get(item.kind + '\n' + item.externalId)
+    const bookId = source?.bookId ?? index.find(item)
+    if (!bookId) {
+      const id = newId()
+      index.add({ id, title: item.title, authors: item.authors, isbn: item.isbn ?? null })
+      return { do: 'add', item, bookId: id }
+    }
+    if (removed.has(bookId)) return { do: 'leave', item, bookId }
+    if (source && source.seen === fingerprint(item)) return { do: 'same', item, bookId }
+    return { do: 'update', item, bookId }
+  })
+}
+
+const RANK: Record<Status, number> = { want: 1, stopped: 2, reading: 2, read: 3 }
+
+/**
+ * Folds an imported row into what a reader already has.
+ * A book log is edited by hand, so a changed row wins. Libby and Kindle only ever add to the story.
+ */
+export function mergeReading(old: ReadingFields | null, item: ImportItem): ReadingFields | null {
+  if (!item.status) return old
+  const fresh: ReadingFields = {
+    status: item.status,
+    startedOn: item.startedOn ?? null,
+    finishedOn: item.finishedOn ?? null,
+    rating: item.rating ?? null,
+    note: item.note ?? null,
+  }
+  if (!old) return fresh
+  const logWins = item.kind === 'log'
+  const pick = <T,>(a: T | null, b: T | null) => (logWins ? (b ?? a) : (a ?? b))
+  return {
+    status: logWins || RANK[item.status] > RANK[old.status] ? item.status : old.status,
+    startedOn: pick(old.startedOn, fresh.startedOn),
+    finishedOn: pick(old.finishedOn, fresh.finishedOn),
+    rating: pick(old.rating, fresh.rating),
+    note: pick(old.note, fresh.note),
+  }
+}

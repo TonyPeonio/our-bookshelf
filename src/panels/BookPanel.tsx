@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react'
+import { parseDay, sayDay } from '../../shared/dates.ts'
+import { toIsbn13 } from '../../shared/isbn.ts'
+import { SOURCE_WORDS, STATUS_WORDS, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
+import { Button, Charm, HeartsInput, Panel, RibbonMark, Tick } from '../bits.tsx'
+import { Cover } from '../shelf/Cover.tsx'
+import { clothFor, CLOTHS } from '../shelf/palette.ts'
+import { editBook, removeBook, saveReading, setHome, toast, type BookView } from '../store.ts'
+
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const BLANK: ReadingFields = { status: 'want', startedOn: null, finishedOn: null, rating: null, note: null }
+
+function DayInput({ label, value, onSave }: { label: string; value: string | null; onSave: (v: string | null) => void }) {
+  const [text, setText] = useState(sayDay(value))
+  const [bad, setBad] = useState(false)
+  useEffect(() => setText(sayDay(value)), [value])
+  const save = () => {
+    if (!text.trim()) return value !== null && onSave(null)
+    const day = parseDay(text.trim())
+    setBad(!day)
+    if (!day) return
+    setText(sayDay(day))
+    if (day !== value) onSave(day)
+  }
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        value={text} placeholder="18 March 2026, or just 2026" aria-invalid={bad}
+        onChange={(e) => setText(e.target.value)} onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      {bad && <em className="field-help">Try a date like 18 March 2026.</em>}
+    </label>
+  )
+}
+
+function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: boolean }) {
+  const mine = book.by[reader.id]
+  const [note, setNote] = useState(mine?.note ?? '')
+  useEffect(() => setNote(mine?.note ?? ''), [mine?.note])
+  const fields: ReadingFields = mine
+    ? { status: mine.status, startedOn: mine.startedOn, finishedOn: mine.finishedOn, rating: mine.rating, note: mine.note }
+    : BLANK
+  const save = (edit: Partial<ReadingFields>) => saveReading(book.id, reader.id, { ...fields, ...edit })
+
+  const choose = (status: Status) => {
+    if (mine?.status === status) {
+      void saveReading(book.id, reader.id, null)
+      // Taking the mark away takes the hearts and notes too, so make it easy to change your mind.
+      if (mine.rating || mine.note || mine.finishedOn) {
+        toast({ title: 'Mark taken away', text: book.title, action: { label: 'Put it back', run: () => void saveReading(book.id, reader.id, fields) } })
+      }
+      return
+    }
+    const edit: Partial<ReadingFields> = { status }
+    if (status === 'reading' && !fields.startedOn) edit.startedOn = today()
+    if (status === 'read' && mine?.status === 'reading' && !fields.finishedOn) edit.finishedOn = today()
+    void save(edit)
+    if (status === 'read') toast({ title: `${reader.name} finished a book`, text: book.title, charm: reader.charm })
+  }
+
+  return (
+    <section className="reader-page">
+      <h3>
+        <Charm name={reader.charm} />
+        {reader.name}
+        {me && <small>you</small>}
+        {mine?.status === 'read' && <RibbonMark reader={reader} />}
+      </h3>
+      <div className="status" role="group" aria-label={`${reader.name} and this book`}>
+        {(Object.keys(STATUS_WORDS) as Status[]).map((s) => (
+          <button key={s} type="button" aria-pressed={mine?.status === s} onClick={() => choose(s)}>{STATUS_WORDS[s]}</button>
+        ))}
+      </div>
+      {mine && mine.status !== 'want' && (
+        <div className="reader-more">
+          {mine.status !== 'reading' && <HeartsInput value={mine.rating} onChange={(rating) => void save({ rating })} label={`${reader.name}'s hearts`} />}
+          {mine.status === 'read'
+            ? <DayInput label="Finished" value={mine.finishedOn} onSave={(finishedOn) => void save({ finishedOn })} />
+            : <DayInput label="Started" value={mine.startedOn} onSave={(startedOn) => void save({ startedOn })} />}
+          <label className="field">
+            <span>Notes</span>
+            <textarea
+              rows={2} value={note} maxLength={4000} placeholder="A favourite line, who to lend it to…"
+              onChange={(e) => setNote(e.target.value)}
+              onBlur={() => note.trim() !== (mine.note ?? '') && void save({ note: note.trim() || null })}
+            />
+          </label>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
+  const [f, setF] = useState({
+    title: book.title, authors: book.authors, series: book.series ?? '', seriesNo: book.seriesNo ?? '', genre: book.genre ?? '',
+    pages: book.pages ? String(book.pages) : '', isbn: book.isbn ?? '', coverUrl: book.coverUrl ?? '',
+  })
+  const input = (key: keyof typeof f, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="field">
+      <span>{label}</span>
+      <input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...extra} />
+    </label>
+  )
+  const badIsbn = f.isbn.trim() !== '' && !toIsbn13(f.isbn)
+  return (
+    <form
+      className="edit"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const isbn = toIsbn13(f.isbn)
+        const coverUrl = f.coverUrl.trim() || null
+        const ok = await editBook(book.id, {
+          title: f.title.trim(), authors: f.authors.trim(), series: f.series.trim() || null, seriesNo: f.seriesNo.trim() || null,
+          genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, isbn, coverUrl,
+          // A new cover gets to choose the spine colour again.
+          ...(coverUrl !== book.coverUrl ? { spine: null } : {}),
+        })
+        if (ok) onDone()
+      }}
+    >
+      {input('title', 'Title', { required: true, maxLength: 400 })}
+      {input('authors', 'Author', { maxLength: 300 })}
+      <div className="pair">
+        {input('series', 'Series')}
+        {input('seriesNo', 'Number')}
+      </div>
+      <div className="pair">
+        {input('genre', 'Genre')}
+        {input('pages', 'Pages', { inputMode: 'numeric' })}
+      </div>
+      {input('isbn', 'ISBN', { inputMode: 'numeric', 'aria-invalid': badIsbn })}
+      {input('coverUrl', 'Cover picture link', { type: 'url', placeholder: 'https://covers.openlibrary.org/…' })}
+      <fieldset className="cloths">
+        <legend>Spine colour</legend>
+        {Object.entries(CLOTHS).map(([name, c]) => (
+          <button
+            key={name} type="button" aria-label={name} title={name} aria-pressed={clothFor(book) === name}
+            style={{ background: c.cloth }} onClick={() => void editBook(book.id, { spine: name })}
+          />
+        ))}
+      </fieldset>
+      <div className="row">
+        <Button kind="main" type="submit" disabled={!f.title.trim() || badIsbn}>Save changes</Button>
+        <Button kind="quiet" onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+  )
+}
+
+export function BookPanel({ book, readers, me, onClose }: { book: BookView; readers: Reader[]; me: number | null; onClose: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const home = book.sources.some((s) => s.kind === 'home')
+  // Two logs can both mention a book. Say each different thing once.
+  const others = book.sources.filter(
+    (s, i, all) => s.kind !== 'home' && all.findIndex((o) => o.kind === s.kind && o.format === s.format && o.current === s.current) === i,
+  )
+  const query = encodeURIComponent(`${book.title.split(':')[0]} ${book.authors.split(',')[0]}`.trim())
+  // Whoever is holding the phone comes first.
+  const inOrder = [...readers].sort((a, b) => Number(b.id === me) - Number(a.id === me))
+  const facts = [book.genre, book.pages && `${book.pages} pages`, book.year && `first published ${book.year}`].filter(Boolean).join(' · ')
+
+  return (
+    <Panel title={book.title} onClose={onClose} className="book-panel" hideTitle>
+      <div className="spread">
+        <div className="leaf-left">
+          {editing ? (
+            <EditForm book={book} onDone={() => setEditing(false)} />
+          ) : (
+            <>
+              <div className="book-top">
+                <Cover book={book} />
+                <div>
+                  <p className="book-title">{book.title}</p>
+                  {book.authors && <p className="book-author">{book.authors}</p>}
+                  {book.series && <p className="soft">{book.series}{book.seriesNo && `, book ${book.seriesNo}`}</p>}
+                  {facts && <p className="soft small">{facts}</p>}
+                  {book.loved && <p className="loved-note">You both loved this one.</p>}
+                </div>
+              </div>
+              <div className="places">
+                <h3>Where to find it</h3>
+                <Tick checked={home} onChange={(v) => void setHome(book.id, v)}>There’s a copy at home</Tick>
+                <ul>
+                  {others.map((s) => (
+                    <li key={s.kind + s.externalId}>
+                      <span>
+                        {SOURCE_WORDS[s.kind]}
+                        <small className="soft">
+                          {s.kind === 'log' ? (s.format ? `: ${s.format}` : '') : s.dueOn && s.current ? ` until ${sayDay(s.dueOn)}` : s.kind === 'kindle' ? '' : s.current ? ', borrowed now' : ', borrowed before'}
+                        </small>
+                      </span>
+                      {s.url && <a href={s.url} target="_blank" rel="noreferrer">Open</a>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="look">
+                  Look for it on{' '}
+                  <a href={`https://www.overdrive.com/search?q=${query}`} target="_blank" rel="noreferrer">Libby’s catalogue</a> or{' '}
+                  <a href={`https://www.amazon.com/s?i=digital-text&k=${query}`} target="_blank" rel="noreferrer">Kindle</a>
+                </p>
+              </div>
+              <div className="row book-tools">
+                <Button kind="quiet" onClick={() => setEditing(true)}>Edit details</Button>
+                <Button
+                  kind="quiet"
+                  onClick={() => {
+                    onClose()
+                    void removeBook(book)
+                  }}
+                >
+                  Take off the shelf
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="leaf-right">
+          {inOrder.map((r) => <ReaderPage key={r.id} book={book} reader={r} me={r.id === me} />)}
+        </div>
+      </div>
+    </Panel>
+  )
+}

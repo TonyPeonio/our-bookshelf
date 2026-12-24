@@ -1,0 +1,125 @@
+export type ReaderId = 1 | 2
+export type Status = 'want' | 'reading' | 'read' | 'stopped'
+export type SourceKind = 'home' | 'libby' | 'ku' | 'kindle' | 'log'
+
+export interface Reader {
+  id: ReaderId
+  name: string
+  ribbon: RibbonColour
+  charm: CharmName
+}
+
+export interface Book {
+  id: string
+  title: string
+  authors: string
+  series: string | null
+  seriesNo: string | null
+  isbn: string | null
+  pages: number | null
+  year: number | null
+  genre: string | null
+  coverUrl: string | null
+  spine: string | null
+  addedBy: ReaderId | null
+  addedAt: number
+  lookedUpAt: number | null
+}
+
+export interface Reading {
+  bookId: string
+  readerId: ReaderId
+  status: Status
+  /** Dates keep the precision they were given: 2024, 2024-03 or 2024-03-18. */
+  startedOn: string | null
+  finishedOn: string | null
+  /** Half hearts, 1 to 10. */
+  rating: number | null
+  note: string | null
+}
+
+export type ReadingFields = Omit<Reading, 'bookId' | 'readerId'>
+
+export interface Source {
+  kind: SourceKind
+  externalId: string
+  bookId: string
+  url: string | null
+  format: string | null
+  current: boolean
+  dueOn: string | null
+  /** Fingerprint of the row this came from, to spot changes next time. */
+  seen: string | null
+}
+
+export interface Library {
+  rev: number
+  name: string
+  libbyUrl: string | null
+  me: ReaderId | null
+  readers: Reader[]
+  books: Book[]
+  readings: Reading[]
+  sources: Source[]
+}
+
+/** What we know about a book before it is on the shelf. */
+export interface FoundBook {
+  title: string
+  authors: string
+  series?: string | null
+  seriesNo?: string | null
+  isbn?: string | null
+  pages?: number | null
+  year?: number | null
+  genre?: string | null
+  coverUrl?: string | null
+}
+
+export interface ImportItem extends FoundBook {
+  kind: Exclude<SourceKind, 'home'>
+  externalId: string
+  url?: string | null
+  format?: string | null
+  current?: boolean
+  dueOn?: string | null
+  /** Who this row is about. */
+  readers: ReaderId[]
+  status?: Status | null
+  startedOn?: string | null
+  finishedOn?: string | null
+  rating?: number | null
+  note?: string | null
+  /** The log says there is a copy at home. */
+  atHome?: boolean
+}
+
+export const RIBBONS = {
+  berry: '#b4475a',
+  pumpkin: '#cf7a35',
+  honey: '#d9a93a',
+  fern: '#5f8f4e',
+  lagoon: '#3b8a8c',
+  bluebell: '#5273b8',
+  heather: '#8b64a8',
+  rose: '#d58a9b',
+} as const
+export type RibbonColour = keyof typeof RIBBONS
+
+export const CHARMS = ['leaf', 'mushroom', 'star', 'acorn', 'shell', 'flower', 'moon', 'berry'] as const
+export type CharmName = (typeof CHARMS)[number]
+
+export const STATUS_WORDS: Record<Status, string> = {
+  want: 'Wants to read',
+  reading: 'Reading',
+  read: 'Read',
+  stopped: 'Set aside',
+}
+
+export const SOURCE_WORDS: Record<SourceKind, string> = {
+  home: 'At home',
+  libby: 'Libby',
+  ku: 'Kindle Unlimited',
+  kindle: 'Kindle',
+  log: 'Book log',
+}

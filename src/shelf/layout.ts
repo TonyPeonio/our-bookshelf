@@ -1,0 +1,225 @@
+import { hash, surname } from '../../shared/match.ts'
+import type { ReaderId } from '../../shared/types.ts'
+import type { BookView } from '../store.ts'
+import { clothFor, clothOrder } from './palette.ts'
+
+export const ARRANGE = {
+  newest: 'Newest first',
+  author: 'By author',
+  title: 'By title',
+  colour: 'By colour',
+  genre: 'By genre',
+  series: 'By series',
+  finished: 'By when we read it',
+} as const
+export type Arrange = keyof typeof ARRANGE
+
+export const SHOW = {
+  all: 'Every book',
+  want: 'Want to read',
+  unread: 'Not read by either of us',
+  home: 'At home',
+  libby: 'From Libby',
+  ku: 'Kindle Unlimited',
+  kindle: 'On Kindle',
+} as const
+export type Show = keyof typeof SHOW
+
+export interface Filter {
+  text: string
+  who: ReaderId[]
+  show: Show
+}
+
+const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+export function filterBooks(books: BookView[], f: Filter): BookView[] {
+  const words = fold(f.text).split(/\s+/).filter(Boolean)
+  return books.filter((b) => {
+    if (words.length) {
+      const text = fold(`${b.title} ${b.authors} ${b.series ?? ''} ${b.genre ?? ''} ${b.isbn ?? ''}`)
+      if (!words.every((w) => text.includes(w))) return false
+    }
+    if (!f.who.every((r) => b.by[r]?.status === 'read')) return false
+    switch (f.show) {
+      case 'all':
+        return true
+      case 'want':
+        return b.by[1]?.status === 'want' || b.by[2]?.status === 'want'
+      case 'unread':
+        return b.by[1]?.status !== 'read' && b.by[2]?.status !== 'read'
+      default:
+        return b.sources.some((s) => s.kind === f.show)
+    }
+  })
+}
+
+const shelvedAs = (b: BookView) => fold(surname(b.authors))
+const sortTitle = (t: string) => fold(t).replace(/^(the|a|an) /, '')
+const letter = (s: string) => (/^[a-z]/.test(s) ? s[0].toUpperCase() : '#')
+const lastRead = (b: BookView) => [b.by[1], b.by[2]].map((r) => (r?.status === 'read' ? (r.finishedOn ?? '') : '')).sort().at(-1)!
+const hasRead = (b: BookView) => b.by[1]?.status === 'read' || b.by[2]?.status === 'read'
+const seriesPlace = (b: BookView) => Number(b.seriesNo) || 0
+
+export interface Group {
+  label: string | null
+  books: BookView[]
+}
+
+export function arrangeBooks(books: BookView[], how: Arrange): Group[] {
+  const byAuthor = (a: BookView, b: BookView) =>
+    shelvedAs(a).localeCompare(shelvedAs(b)) || (a.series ?? '').localeCompare(b.series ?? '') || seriesPlace(a) - seriesPlace(b) ||
+    sortTitle(a.title).localeCompare(sortTitle(b.title))
+  const group = (sorted: BookView[], label: (b: BookView) => string) => {
+    const out = new Map<string, BookView[]>()
+    for (const b of sorted) out.set(label(b), [...(out.get(label(b)) ?? []), b])
+    return [...out].map(([l, list]) => ({ label: l, books: list }))
+  }
+  const list = [...books]
+  switch (how) {
+    case 'newest':
+      return [{ label: null, books: list.sort((a, b) => b.addedAt - a.addedAt) }]
+    case 'author':
+      return group(list.sort(byAuthor), (b) => (b.authors ? letter(shelvedAs(b)) : 'Unknown'))
+    case 'title':
+      return group(list.sort((a, b) => sortTitle(a.title).localeCompare(sortTitle(b.title))), (b) => letter(sortTitle(b.title)))
+    case 'colour':
+      return [{ label: null, books: list.sort((a, b) => clothOrder(clothFor(a)) - clothOrder(clothFor(b)) || byAuthor(a, b)) }]
+    case 'genre': {
+      const groups = group(list.sort(byAuthor), (b) => b.genre ?? 'Everything else')
+      return groups.sort((a, b) => Number(a.label === 'Everything else') - Number(b.label === 'Everything else') || a.label!.localeCompare(b.label!))
+    }
+    case 'series': {
+      const [some, none] = [list.filter((b) => b.series), list.filter((b) => !b.series)]
+      some.sort((a, b) => a.series!.localeCompare(b.series!) || seriesPlace(a) - seriesPlace(b))
+      return [...group(some, (b) => b.series!), ...(none.length ? [{ label: 'On their own', books: none.sort(byAuthor) }] : [])]
+    }
+    case 'finished': {
+      const [read, not] = [list.filter(hasRead), list.filter((b) => !hasRead(b))]
+      read.sort((a, b) => lastRead(b).localeCompare(lastRead(a)))
+      return [
+        ...group(read, (b) => lastRead(b).slice(0, 4) || 'Some time ago'),
+        ...(not.length ? [{ label: 'Still to come', books: not.sort(byAuthor) }] : []),
+      ]
+    }
+  }
+}
+
+/* ---------- Packing books onto shelves ---------- */
+
+export interface Placed {
+  book: BookView
+  x: number
+  w: number
+  h: number
+  lean: boolean
+}
+export interface Shelf {
+  books: Placed[]
+  tags: { text: string; x: number }[]
+  ornament: { name: OrnamentName; x: number } | null
+}
+
+/** Shown at twice the size they were drawn. */
+export const ORNAMENTS = {
+  garden: [36, 46],
+  hen: [28, 28],
+  mushrooms: [26, 26],
+  crystal: [28, 30],
+  mug: [24, 22],
+} as const
+export type OrnamentName = keyof typeof ORNAMENTS
+const ORNAMENT_NAMES = Object.keys(ORNAMENTS) as OrnamentName[]
+
+export function spineSize(b: BookView, shelfHeight: number): { w: number; h: number } {
+  const n = hash(b.id)
+  const scale = shelfHeight / 190
+  const wide = b.pages ? 15 + Math.min(b.pages, 900) * 0.046 : 25 + (n % 13)
+  return {
+    w: Math.round(Math.max(23, Math.min(54, wide)) * (0.55 + 0.45 * scale)),
+    h: Math.round(shelfHeight * (0.74 + ((n >>> 5) % 19) / 100)),
+  }
+}
+
+const TAG_WIDTH = (text: string) => 18 + text.length * 7.4
+const EDGE = 10
+
+export function packShelves(groups: Group[], width: number, shelfHeight: number, atLeast: number): Shelf[] {
+  const shelves: Shelf[] = []
+  let shelf: Shelf
+  let x = 0
+  let tagEnd = 0
+  let room = width - EDGE
+
+  const open = () => {
+    shelf = { books: [], tags: [], ornament: null }
+    const i = shelves.push(shelf) - 1
+    x = EDGE
+    tagEnd = 0
+    room = width - EDGE
+    // Every other shelf has something on it besides books, swapping sides as it goes down.
+    if (i % 2 === 1 && width > 330) {
+      const name = ORNAMENT_NAMES[((i - 1) / 2) % ORNAMENT_NAMES.length]
+      const w = ORNAMENTS[name][0] * 2 + 12
+      if (i % 4 === 1) {
+        shelf.ornament = { name, x: width - EDGE - w + 6 }
+        room -= w + 8
+      } else {
+        shelf.ornament = { name, x: EDGE + 4 }
+        x += w + 10
+      }
+    }
+  }
+  open()
+
+  for (const g of groups) {
+    let first = true
+    let named = false
+    for (const book of g.books) {
+      const { w, h } = spineSize(book, shelfHeight)
+      if (first && x > EDGE && shelf!.books.length) x = Math.max(x + 14, g.label ? tagEnd + 10 : 0)
+      const tagW = g.label ? TAG_WIDTH(g.label) : 0
+      if (x + (first && g.label ? Math.max(w, Math.min(tagW, room - EDGE)) : w) > room && shelf!.books.length) {
+        open()
+        named = false
+      }
+      if (g.label && !named) {
+        shelf!.tags.push({ text: g.label, x })
+        tagEnd = x + tagW
+        named = true
+      }
+      shelf!.books.push({ book, x, w, h, lean: false })
+      // Now and then a hair of a gap, because nobody lines books up perfectly.
+      x += w + (hash(book.id, 3) % 7 === 0 ? 2 : 0)
+      first = false
+    }
+  }
+  // The last book on an unfinished shelf leans on its neighbour.
+  const end = shelves.at(-1)!
+  const [a, b] = end.books.slice(-2)
+  if (b && room - x > b.h * 0.3) {
+    b.lean = true
+    b.x += Math.round(Math.min(a.h, b.h) * Math.sin(LEAN))
+  }
+  // A mostly empty last shelf gets some company.
+  if (end.books.length && !end.ornament && room - x > 260) {
+    // Three along from the shelves above and below, so there are never two the same in a row.
+    const name = ORNAMENT_NAMES[((shelves.length - 1) / 2 + 2) % ORNAMENT_NAMES.length]
+    end.ornament = { name, x: width - EDGE - ORNAMENTS[name][0] * 2 - 14 }
+  }
+  while (shelves.length < atLeast) open()
+  return shelves
+}
+export const LEAN = (6 * Math.PI) / 180
+
+/* ---------- Fitting a title on a spine ---------- */
+
+export function fitTitle(title: string, w: number, h: number, wide: number): { text: string; size: number; lines: 1 | 2 } {
+  const short = title.length > 26 ? title.split(/\s*[:;(]\s*/)[0] : title
+  const text = short.length > 58 ? short.slice(0, 56).replace(/\s+\S*$/, '') + '…' : short
+  const length = h * 0.66
+  const one = Math.min(w * 0.54, length / (text.length * wide), 18)
+  const longest = Math.max(...text.split(' ').map((x) => x.length))
+  const two = Math.min(w * 0.36, (length * 1.7) / (text.length * wide), length / (longest * wide), 15)
+  return two > one && text.includes(' ') ? { text, size: Math.max(8.5, two), lines: 2 } : { text, size: Math.max(8.5, one), lines: 1 }
+}
