@@ -51,7 +51,7 @@ To let the other person in, open **Settings** and have them point their phone at
 
 ### A book log
 
-Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. Goodreads and StoryGraph exports work as well.
+Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. If the log has a column named after each of you, it keeps track of who read what. Goodreads and StoryGraph exports work as well.
 
 In Chrome or Edge on a computer you can **connect to the file** instead. The shelf then notices when the file has changed and offers to bring in the new rows.
 

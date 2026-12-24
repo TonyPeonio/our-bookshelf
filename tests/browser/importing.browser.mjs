@@ -76,6 +76,26 @@ test('the same log again changes nothing, and a new row adds one book', async ()
   assert.equal(await count(), start)
 })
 
+test('a log with a column for each reader gives each of them their own ribbon', async () => {
+  const start = await count()
+  await bringIn('A book log')
+  await page.locator('.drop input').setInputFiles(
+    await log([['Book', 'Author', 'Wren', 'Rowan'], ['Ella Minnow Pea', 'Mark Dunn', 'x', 'x'], ['The Wee Free Men', 'Terry Pratchett', null, 'x']], 'Ours.xlsx'),
+  )
+  await page.getByText('Found 2 books in Ours.xlsx').waitFor()
+  const meaning = page.getByLabel('Meaning of Rowan')
+  assert.equal(await meaning.locator('option:checked').innerText(), 'Read by Rowan')
+  await picture(page, 'log-each')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByText('2 books to add').waitFor()
+  await picture(page, 'log-each-preview')
+  assert.equal(await page.getByText('have it', { exact: true }).count(), 0, 'a book being added now is not one you have')
+  await page.getByRole('button', { name: 'Bring in 2 books' }).click()
+  await page.getByRole('button', { name: /^Ella Minnow Pea .*Read by Wren and Rowan/ }).waitFor()
+  assert.equal(await count(), start + 2)
+  await page.getByRole('button', { name: /^The Wee Free Men .*Read by Rowan/ }).waitFor()
+})
+
 test('files that are not spreadsheets are turned away kindly', async () => {
   await bringIn('A book log')
   await page.locator('.drop input').setInputFiles({ name: 'log.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('hello there') })

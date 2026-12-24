@@ -100,7 +100,7 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
     try {
       const found = (await readWorkbook(f)).map(readLog).filter((s) => s !== null)
       if (!found.length) throw new Error('That spreadsheet is empty.')
-      const guess = guessMapping(found)
+      const guess = guessMapping(found, lib.readers.map((r) => r.name))
       const headers = Object.keys(guess)
       // Same columns as last time? Then the choices made last time still stand.
       const known = before && headers.every((h) => h in before.mapping)
@@ -138,10 +138,12 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
   }
 
   if (step === 'columns' && sheets) {
+    // A book you've both read makes two items, but it's one book.
+    const found = new Set(items.map((i) => `${i.title}\n${i.authors}`)).size
     const hasTitle = Object.values(mapping).includes('title')
     return (
       <div className="columns-step">
-        <p>Found {items.length} {items.length === 1 ? 'book' : 'books'} in {file?.name}. Check that each column means what we think it means.</p>
+        <p>Found {found} {found === 1 ? 'book' : 'books'} in {file?.name}. Check that each column means what we think it means.</p>
         <div className="row wrap">
           <Whose lib={lib} value={reader} onChange={setReader} label="Whose log is this?" />
           <Choice label="If a row doesn’t say" value={fallback} onChange={setFallback} options={{ read: 'it’s been read', want: 'it’s a wish' }} />
@@ -174,7 +176,9 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
                     }}
                   >
                     <option value="">Leave out</option>
-                    {(Object.keys(FIELDS) as Field[]).map((f) => <option key={f} value={f}>{FIELDS[f]}</option>)}
+                    {(Object.keys(FIELDS) as Field[]).map((f) => (
+                      <option key={f} value={f}>{f === 'reader1' || f === 'reader2' ? `Read by ${lib.readers[f === 'reader1' ? 0 : 1].name}` : FIELDS[f]}</option>
+                    ))}
                   </select>
                 </td>
               </tr>

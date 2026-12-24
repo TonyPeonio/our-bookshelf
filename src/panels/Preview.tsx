@@ -34,27 +34,32 @@ export function Preview({
   const steps = useMemo(() => planImport(lib.books, lib.sources, ready), [lib, ready])
   const news = steps.filter((s) => s.do !== 'same')
   const chosen = news.filter((s) => !skip.has(rowKey(s.item)))
-  const added = chosen.filter((s) => s.do === 'add').length
-  const changed = chosen.length - added
-  const same = steps.length - news.length
+  // A log with a column for each of you gives two rows for one book, so count books.
+  const count = (of: typeof steps) => new Set(of.map((s) => s.bookId)).size
+  const total = count(chosen)
+  const added = count(chosen.filter((s) => s.do === 'add'))
+  const changed = total - added
+  const same = count(steps) - count(news)
+  const mixed = new Set(items.map((i) => i.readers.join())).size > 1
+  const brandNew = new Set(steps.filter((s) => s.do === 'add').map((s) => s.bookId))
 
   const run = async () => {
     const importId = crypto.randomUUID()
     const send = chosen.map((s) => s.item)
-    const total: Counts = { add: 0, update: 0, same: 0, leave: 0 }
+    const sum: Counts = { add: 0, update: 0, same: 0, leave: 0 }
     setProgress(0)
     try {
       for (let i = 0; i < Math.max(1, send.length); i += CHUNK) {
         const last = i + CHUNK >= send.length
         const done = await api<Counts>('POST', '/import', { importId, kind, items: send.slice(i, i + CHUNK), ...(last ? extra : {}) })
-        for (const k of Object.keys(total) as (keyof Counts)[]) total[k] += done[k]
+        for (const k of Object.keys(sum) as (keyof Counts)[]) sum[k] += done[k]
         setProgress(Math.min(1, (i + CHUNK) / Math.max(1, send.length)))
       }
       await refresh()
       toast({
-        title: total.add ? `${books(total.add)} joined the shelf` : 'The shelf is up to date',
-        text: [total.update && `${books(total.update)} updated`, total.leave && `${total.leave} you'd taken off stayed off`].filter(Boolean).join(', ') || undefined,
-        action: total.add
+        title: sum.add ? `${books(sum.add)} joined the shelf` : 'The shelf is up to date',
+        text: [sum.update && `${books(sum.update)} updated`, sum.leave && `${sum.leave} you'd taken off stayed off`].filter(Boolean).join(', ') || undefined,
+        action: sum.add
           ? { label: 'Undo', run: () => void api('POST', `/import/${importId}/undo`).then(refresh, complain) }
           : undefined,
       })
@@ -113,13 +118,13 @@ export function Preview({
                   <span className="preview-book">
                     <strong>{i.title}</strong>
                     <span className="soft">
-                      {[i.authors, kind === 'ku' && SOURCE_WORDS[i.kind], 'percent' in i && i.percent ? `${String(i.percent)}%` : '', i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
+                      {[mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind], 'percent' in i && i.percent ? `${String(i.percent)}%` : '', i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
                         .filter(Boolean)
                         .join(', ')}
                     </span>
                   </span>
                   {i.rating ? <Hearts value={i.rating} size={11} /> : null}
-                  {s.do === 'update' && <span className="soft small">have it</span>}
+                  {s.do === 'update' && !brandNew.has(s.bookId) && <span className="soft small">have it</span>}
                   <select aria-label={`Status of ${i.title}`} value={i.status ?? ''} onChange={(e) => setStatus({ ...status, [key]: e.target.value as Status | '' })}>
                     <option value="">Not marked</option>
                     {(Object.keys(STATUS_WORDS) as Status[]).map((k) => <option key={k} value={k}>{STATUS_WORDS[k]}</option>)}
@@ -133,7 +138,7 @@ export function Preview({
       )}
       <div className="row">
         <Button kind="main" onClick={() => void run()} disabled={!chosen.length && !extra}>
-          {chosen.length ? `Bring in ${books(chosen.length)}` : 'Done'}
+          {chosen.length ? `Bring in ${books(total)}` : 'Done'}
         </Button>
         <Button kind="quiet" onClick={onBack}>Back</Button>
       </div>

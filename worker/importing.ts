@@ -59,9 +59,12 @@ export async function runImport(db: D1Database, body: ImportBody, me: ReaderId |
   const now = Date.now()
   const work: D1PreparedStatement[] = []
   const count = { add: 0, update: 0, same: 0, leave: 0 }
+  const counted = new Set<string>()
 
   steps.forEach((step, n) => {
-    count[step.do]++
+    // A book can have a row for each reader. Count it once.
+    if (!counted.has(step.bookId)) count[step.do]++
+    counted.add(step.bookId)
     if (step.do === 'same' || step.do === 'leave') return
     const { item, bookId } = step
     if (step.do === 'add') {
