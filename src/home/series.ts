@@ -1,3 +1,4 @@
+import { mostCommon } from '../../shared/lists.ts'
 import { authorKey, plain, sameSeries, ShelfIndex, splitSeries, titleKeys } from '../../shared/match.ts'
 import type { Book, FoundBook } from '../../shared/types.ts'
 import { ask, firstAuthor, spellings } from './authors.ts'
@@ -220,13 +221,29 @@ export function onShelf(list: FoundBook[], name: string | null, shelf: Shelved[]
 
 /* ---------- Books that don't say which series they are in ---------- */
 
+/**
+ * What the shelf calls a series. A reader can have a name of their own for it, such as "ACOTAR",
+ * and then the rest of the books go by that too, or they wouldn't stand together.
+ */
+export function calledHere(s: { name: string; books: FoundBook[] }, all: { name: string }[], shelf: Shelved[], ids = onShelf(s.books, s.name, shelf)): string {
+  const here = shelf.filter((b) => {
+    if (!b.series || sameSeries(b.series, s.name)) return !!b.series
+    const no = s.books[ids.indexOf(b.id)]?.seriesNo
+    return ids.includes(b.id) && !all.some((x) => sameSeries(x.name, b.series)) && (!no || !b.seriesNo || place(b.seriesNo) === no)
+  })
+  return mostCommon(here.map((b) => b.series!)) ?? tidyName(s.name)
+}
+
 export type InSeries = Record<string, { series: string; seriesNo: string | null }>
 
 /** Works out the series of one author's books on the shelf. */
 export function whichSeries(author: string, shelf: Shelved[], wiki: WikiPart[], shelves: OlSeries[]): InSeries {
   const found = new Map<string, { name: string; no: string | null; size: number }[]>()
-  for (const s of everySeries(author, wiki, shelves).filter((x) => x.books.length > 1 && numbered(x))) {
-    onShelf(s.books, s.name, shelf).forEach((id, i) => id && found.set(id, [...(found.get(id) ?? []), { name: tidyName(s.name), no: s.books[i].seriesNo ?? null, size: numbered(s) }]))
+  const listed = everySeries(author, wiki, shelves).filter((x) => x.books.length > 1 && numbered(x))
+  for (const s of listed) {
+    const ids = onShelf(s.books, s.name, shelf)
+    const name = calledHere(s, listed, shelf, ids)
+    ids.forEach((id, i) => id && found.set(id, [...(found.get(id) ?? []), { name, no: s.books[i].seriesNo ?? null, size: numbered(s) }]))
   }
   const known = shelf.filter((b) => b.series)
   const out: InSeries = {}

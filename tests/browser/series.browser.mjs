@@ -193,9 +193,26 @@ test('books that don’t say which series they are in line up by themselves', as
     const order = () => tab.locator('.spine').evaluateAll((all) => all.map((s) => s.getAttribute('aria-label').split(/ by |,|\./)[0]))
     await tab.goto(other.origin)
     await tab.waitForFunction(() => document.querySelectorAll('.spine')[1]?.getAttribute('aria-label').startsWith('Tidewater'))
-    assert.deepEqual(await order(), ['Zinnia', 'Tidewater', 'Hollow Hill', 'Nightjar', 'Shingle', 'Pebble'])
+    assert.deepEqual(await order(), ['Zinnia', 'Tidewater', 'Hollow Hill', 'Nightjar', 'Pebble', 'Shingle'])
     await picture(tab, 'together')
     assert.equal(tab.context().askedSeries.length, 1, 'all of them in one go')
+
+    // They are a matched set: one colour, one height, and numbers from first to last.
+    const looks = () => tab.locator('.spine.in-set').evaluateAll((all) => all.map((s) => [s.querySelector('.spine-no').textContent, s.style.getPropertyValue('--cloth'), s.style.height, s.style.fontFamily]))
+    const before = await looks()
+    assert.deepEqual(before.map(([no]) => no), ['1', '2', '3'])
+    assert.equal(new Set(before.map((l) => l.slice(1).join())).size, 1, JSON.stringify(before))
+    assert.equal(await tab.locator('.spine:not(.in-set)').count(), 3)
+    assert.match(await tab.locator('.spine', { hasText: 'Nightjar' }).getAttribute('aria-label'), /Book 3 of The Lantern Road\./)
+    await tab.locator('.spine', { hasText: 'Hollow Hill' }).click()
+    await tab.getByRole('button', { name: 'Edit details' }).click()
+    await tab.getByText('Spine colour of all 3 books in the series').waitFor()
+    await tab.getByRole('button', { name: 'rose', exact: true }).click()
+    await tab.waitForFunction(() => [...document.querySelectorAll('.spine.in-set')].every((s) => s.style.getPropertyValue('--cloth') === '#c18188'))
+    await picture(tab, 'set-colour')
+    await fair(tab, 'the colours of a set')
+    await tab.keyboard.press('Escape')
+    await tab.locator('dialog[open]').waitFor({ state: 'detached' })
 
     // Taking a series out sticks, and nobody is asked about the same books again.
     await tab.locator('.spine', { hasText: 'Nightjar' }).click()

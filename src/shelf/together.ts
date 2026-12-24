@@ -1,3 +1,4 @@
+import { groupBy } from '../../shared/lists.ts'
 import { peopleKeys, personKey, plain, seriesKey, surname } from '../../shared/match.ts'
 import type { Book } from '../../shared/types.ts'
 
@@ -18,19 +19,9 @@ export interface Place {
 type Shelved = Pick<Book, 'id' | 'title' | 'authors' | 'series' | 'seriesNo' | 'year'>
 
 const LAST = 1e6
-const number = (no: string | null) => (Number.isNaN(parseFloat(no ?? '')) ? LAST : parseFloat(no!))
-
-export function groupBy<T>(list: Iterable<T>, key: (t: T) => string): Map<string, T[]> {
-  const out = new Map<string, T[]>()
-  for (const t of list) {
-    const k = key(t)
-    const same = out.get(k)
-    if (same) same.push(t)
-    else out.set(k, [t])
-  }
-  return out
-}
-export const mostCommon = (list: string[]): string | undefined => [...groupBy(list, (x) => x)].sort((a, b) => b[1].length - a[1].length)[0]?.[0]
+/** "3", "#3", "Book 3" and "3 of 5" are all the third, and "2.5" comes after the second. */
+export const volume = (no: string | null): string | null => no?.match(/\d+(\.\d+)?/)?.[0].replace(/^0+(?=\d)/, '') ?? null
+const number = (no: string | null) => Number(volume(no) ?? LAST)
 
 /**
  * Two authors can each have a series called "Twisted". It is one series only if they wrote some of it together,
@@ -62,7 +53,9 @@ export function places(books: Shelved[]): Map<string, Place> {
   return out
 }
 
-const within = (a: Shelved, b: Shelved, x: Place, y: Place) => (x.series ? x.no - y.no || (a.year ?? LAST) - (b.year ?? LAST) : 0) || inOrder(sortTitle(a.title), sortTitle(b.title))
+/** By number. Books without one go by the year they came out, which is how most series are read when nobody knows that they are one. */
+const within = (a: Shelved, b: Shelved, x: Place, y: Place) =>
+  (x.series ? x.no - y.no : 0) || (a.year ?? LAST) - (b.year ?? LAST) || inOrder(sortTitle(a.title), sortTitle(b.title))
 export const sortTitle = (t: string) => plain(t).replace(/^(the|a|an) /, '')
 
 /** By author, then by series. */
@@ -76,7 +69,7 @@ export const authorsTogether = <T extends Shelved>(books: T[]): T[] => [...books
 export function newestTogether<T extends Shelved & Pick<Book, 'addedAt'>>(books: T[]): T[] {
   const at = places(books)
   const author = (b: T) => at.get(b.id)!.author || b.id
-  const part = (b: T) => at.get(b.id)!.series || b.id
+  const part = (b: T) => at.get(b.id)!.series || author(b)
   const latest = new Map<string, number>()
   for (const b of books) for (const k of ['a' + author(b), 's' + part(b)]) latest.set(k, Math.max(latest.get(k) ?? 0, b.addedAt))
   const newer = (a: string, b: string) => latest.get(b)! - latest.get(a)! || inOrder(a, b)

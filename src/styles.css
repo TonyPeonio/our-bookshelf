@@ -182,6 +182,10 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .band-2 .spine-body::before { opacity: 0.3; background: linear-gradient(rgb(0 0 0 / 0.7) 0 2px, rgb(255 255 255 / 0.5) 2px 3px, transparent 3px calc(100% - 3px), rgb(0 0 0 / 0.7) calc(100% - 3px) calc(100% - 1px), rgb(255 255 255 / 0.5) calc(100% - 1px)); }
 .band-4 .spine-body::before { background: linear-gradient(var(--foil), var(--foil)) 50% 0 / 6px 2px no-repeat, linear-gradient(var(--foil), var(--foil)) 50% 2px / 10px 2px no-repeat, linear-gradient(var(--foil), var(--foil)) 50% 4px / 6px 2px no-repeat; }
 .band-5 .spine-body::before { background: linear-gradient(transparent calc(100% - 2px), var(--foil) calc(100% - 2px)), linear-gradient(var(--foil) 2px, transparent 2px); }
+/* The books of a series are a matched set, with the number where a volume has it. */
+.in-set .spine-body::before { inset: 6px 0 4%; opacity: 1; background: linear-gradient(color-mix(in srgb, var(--foil) 65%, transparent) 0 1px, rgb(20 8 20 / 0.24) 1px 17px, color-mix(in srgb, var(--foil) 65%, transparent) 17px 18px, transparent 18px calc(100% - 2px), color-mix(in srgb, var(--foil) 65%, transparent) calc(100% - 2px)); }
+.in-set .spine-title { top: 26px; height: calc(96% - 49px); }
+.spine-no { position: absolute; top: 7px; left: 0; right: 0; line-height: 16px; text-align: center; font-family: 'Averia Serif Libre', serif; font-weight: 700; }
 .spine:hover, .spine:focus-visible { transform: translateY(-9px); z-index: 4; }
 .spine:hover .ribbon.done, .spine:focus-visible .ribbon.done { height: 23px; }
 .spine:focus-visible { outline-offset: 1px; outline-color: #ffe7a8; }

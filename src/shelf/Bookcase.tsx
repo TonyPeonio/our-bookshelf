@@ -6,6 +6,7 @@ import type { BookView } from '../store.ts'
 import { fitTitle, ORNAMENTS, packShelves, type Group, type Placed, type Shelf } from './layout.ts'
 import { clothFor, CLOTHS } from './palette.ts'
 import { BookPeek, Peek, usePeek } from './Peek.tsx'
+import { volume } from './together.ts'
 
 const FACES = [
   { family: "'Averia Serif Libre'", wide: 0.56, weight: 700 },
@@ -23,6 +24,7 @@ export function describe(book: BookView, readers: Reader[]): string {
   const now = readers.filter((r) => book.by[r.id]?.status === 'reading').map((r) => r.name)
   return (
     `${book.title}${book.authors ? ` by ${book.authors}` : ''}. ` +
+    (book.series ? `${book.seriesNo ? `Book ${book.seriesNo} of ` : 'Part of '}${book.series}. ` : '') +
     (who.length ? `Read by ${who.join(' and ')}. ` : '') +
     (now.length ? `${now.join(' and ')} reading now.` : who.length ? '' : 'Not read yet.')
   )
@@ -32,17 +34,19 @@ const Spine = memo(function Spine({
   at, readers, active, fresh, onOpen, onPeek,
 }: { at: Placed; readers: Reader[]; active: boolean; fresh: boolean; onOpen: (id: string) => void; onPeek: (book: BookView | null, el?: Element) => void }) {
   const { book, w, h } = at
-  const n = hash(book.title)
+  // A set shares its lettering and its bands, and has a number at the top of every spine.
+  const n = book.set?.look ?? hash(book.title)
+  const no = book.set && volume(book.seriesNo)
   const face = FACES[n % FACES.length]
   const cloth = CLOTHS[clothFor(book)]
-  const title = fitTitle(book.title, w, h, face.wide)
+  const title = fitTitle(book.title, w, book.set ? h * 0.96 - 51 : h * 0.66, face.wide)
   const author = surname(book.authors)
   const authorSize = author ? Math.min(11, (w - 6) / (author.length * (face.wide + 0.03))) : 0
   return (
     <button
       type="button"
       id={'b-' + book.id}
-      className={`spine band-${(n >>> 4) % 6}${at.lean ? ' lean' : ''}${book.loved ? ' loved' : ''}${fresh ? ' fresh' : ''}`}
+      className={`spine ${book.set ? 'in-set' : `band-${(n >>> 4) % 6}`}${at.lean ? ' lean' : ''}${book.loved ? ' loved' : ''}${fresh ? ' fresh' : ''}`}
       style={{ left: at.x, width: w, height: h, '--cloth': cloth.cloth, '--foil': cloth.foil, fontFamily: face.family, fontWeight: face.weight } as CSSProperties}
       tabIndex={active ? 0 : -1}
       aria-label={describe(book, readers)}
@@ -53,6 +57,7 @@ const Spine = memo(function Spine({
       onBlur={() => onPeek(null)}
     >
       <span className="spine-body">
+        {no && <span className="spine-no" style={{ fontSize: Math.min(13, (w - 4) / (no.length * 0.6)) }}>{no}</span>}
         <span className="spine-title" style={{ fontSize: title.size, WebkitLineClamp: title.lines, textOrientation: UPRIGHT.test(title.text) ? 'mixed' : undefined }}>{title.text}</span>
         {authorSize >= 7.5 && <span className="spine-author" style={{ fontSize: authorSize }}>{author}</span>}
       </span>

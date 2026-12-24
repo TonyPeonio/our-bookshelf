@@ -23,6 +23,8 @@ export interface Book {
   country: string | null
   coverUrl: string | null
   spine: string | null
+  /** The colour a reader chose for the whole series. */
+  seriesSpine?: string | null
   addedBy: ReaderId | null
   addedAt: number
   lookedUpAt: number | null

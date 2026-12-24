@@ -7,7 +7,7 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **See who has read what.** A finished book gets a small ribbon peeking out under its spine, one colour for each of you.
 - **Scan barcodes** with a phone camera, one book after another. Photos and typed ISBNs work too.
 - **Add a whole series at once** from any one of its books, if you've read them all and don't want to scan each one.
-- **Authors and series stand together,** each series in reading order.
+- **Authors and series stand together.** The books of a series are a matched set, in one colour and numbered in reading order.
 - **Count how often you've read a book,** and line the shelf up by it.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
@@ -70,6 +70,8 @@ The lists come from [Wikidata](https://www.wikidata.org) and [Open Library](http
 ## How the books stand
 
 An author's books stand together, and a series stands in reading order. **Newest first** works that way too: a new book brings the rest of its author's books to the front with it. Only **By title** goes strictly by title, and **By when we read it** by date.
+
+As soon as there are two books of a series, they become a matched set: the same colour, the same height and lettering, and a number at the top of each spine. The colour comes from their covers, unless that is too much like another series. To choose one yourself, open any book of the series, press **Edit details** and pick a spine colour. Books without a number go by the year they came out.
 
 Books that don't say which series they are in are looked up quietly, by author, in the same two places. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
 

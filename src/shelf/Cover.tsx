@@ -2,9 +2,10 @@ import { useState, type CSSProperties } from 'react'
 import type { Book } from '../../shared/types.ts'
 import { coverSrc, readable } from '../home/covers.ts'
 import { clothFor, CLOTHS } from './palette.ts'
+import type { SeriesSet } from './sets.ts'
 
 /** A book's front: its real cover, or a plain cloth one with the title stamped on. */
-export function Cover({ book, lazy }: { book: Pick<Book, 'id' | 'title' | 'authors' | 'coverUrl' | 'spine'>; lazy?: boolean }) {
+export function Cover({ book, lazy }: { book: Pick<Book, 'id' | 'title' | 'authors' | 'coverUrl' | 'spine'> & { set?: SeriesSet | null }; lazy?: boolean }) {
   const src = coverSrc(book.coverUrl)
   const [bad, setBad] = useState<string | null>(null)
   const cloth = CLOTHS[clothFor(book)]

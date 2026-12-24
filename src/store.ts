@@ -5,6 +5,7 @@ import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedC
 import type { Change, Outcome, ShelfFile, WholeSeries } from './home/file.ts'
 import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
+import { matchSets, type SeriesSet } from './shelf/sets.ts'
 
 export interface Toast {
   id: number
@@ -274,6 +275,9 @@ export function editBook(id: string, edit: Partial<Book>): boolean {
   return true
 }
 
+/** Gives every book of a series the same colour. */
+export const dressSeries = (set: SeriesSet, spine: string) => save({ do: 'dress', ids: set.ids, spine })
+
 export function removeBook(book: Book) {
   save({ do: 'remove', id: book.id, at: Date.now() })
   toast({ title: 'Taken off the shelf', text: book.title, action: { label: 'Put it back', run: () => save({ do: 'putBack', id: book.id }) } })
@@ -307,10 +311,13 @@ export interface BookView extends Book {
   sources: Source[]
   /** Both readers gave it four and a half hearts or more. */
   loved: boolean
+  /** The matched set it is part of, once there is more than one book of its series here. */
+  set?: SeriesSet | null
 }
 
 export function toViews(lib: Library): BookView[] {
-  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], loved: false }]))
+  const sets = matchSets(lib.books)
+  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], loved: false, set: sets.get(b.id) ?? null }]))
   for (const r of lib.readings) {
     const v = views.get(r.bookId)
     if (v) v.by[r.readerId] = r

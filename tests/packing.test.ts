@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { arrangeBooks, packShelves } from '../src/shelf/layout.ts'
+import { matchSets } from '../src/shelf/sets.ts'
 import type { BookView } from '../src/store.ts'
 
 const book = (id: string, i: number): BookView => ({
@@ -10,8 +11,12 @@ const book = (id: string, i: number): BookView => ({
 
 it.each([290, 302, 330, 360, 700, 1152])('every book has its own place on a shelf %i wide', (width) => {
   for (let n = 1; n <= 90; n++) {
-    const books = Array.from({ length: n }, (_, i) => book(`${width}-${n}-${i}`, i))
-    for (const how of ['newest', 'genre', 'author'] as const) {
+    const plain = Array.from({ length: n }, (_, i) => book(`${width}-${n}-${i}`, i))
+    // Two in three writers wrote a series.
+    const inSeries = plain.map((b, i) => (i % 9 % 3 ? { ...b, series: 'Series ' + (i % 9), seriesNo: String(Math.floor(i / 9) + 1) } : b))
+    const sets = matchSets(inSeries)
+    const books = inSeries.map((b) => ({ ...b, set: sets.get(b.id) ?? null }))
+    for (const how of ['newest', 'genre', 'author', 'series'] as const) {
       const shelves = packShelves(arrangeBooks(books, how), width, width < 600 ? 160 : 190, 3)
       expect(shelves.flatMap((s) => s.books)).toHaveLength(n)
       for (const { books: row, ornament } of shelves) {

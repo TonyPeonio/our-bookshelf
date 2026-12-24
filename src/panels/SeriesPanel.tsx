@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { sameSeries } from '../../shared/match.ts'
 import { hasRead, type FoundBook, type Reader, type ReaderId } from '../../shared/types.ts'
 import { Button, Panel, Tick } from '../bits.tsx'
-import { findSeries, onShelf, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
+import { calledHere, findSeries, onShelf, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
 import { addSeries, complain, toast, type BookView } from '../store.ts'
 
 const some = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`
@@ -43,7 +42,8 @@ export function SeriesPanel({ book, books, readers, me, onClose }: { book: BookV
 
   const series = answer?.series[at]
   // The name it already goes by on this shelf keeps the books together.
-  const name = series ? (sameSeries(book.series, series.name) ? book.series! : series.name) : called.trim()
+  const here = useMemo(() => (series ? calledHere(series, answer!.series, books) : ''), [answer, series, books])
+  const name = here || called.trim()
 
   const [rows, extras] = useMemo(() => {
     const lay = (list: SeriesBook[], of: string): Row[] => {

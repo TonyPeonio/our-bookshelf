@@ -22,8 +22,8 @@ const SHELF = [
 
 describe('authors and series stand together', () => {
   it('newest first brings the rest along', () => {
-    expect(lines(SHELF, 'newest')).toEqual(['Zinnia, Tidewater, Hollow Hill, Nightjar, Evenfall, Quillfeather, Shingle, Pebble'])
-    expect(lines([...SHELF, book('Driftwood', 'Bo Marsh')], 'newest')[0]).toMatch(/^Driftwood, Shingle, Pebble, Zinnia, Tidewater/)
+    expect(lines(SHELF, 'newest')).toEqual(['Zinnia, Tidewater, Hollow Hill, Nightjar, Evenfall, Quillfeather, Pebble, Shingle'])
+    expect(lines([...SHELF, book('Driftwood', 'Bo Marsh')], 'newest')[0]).toMatch(/^Driftwood, Pebble, Shingle, Zinnia, Tidewater/)
   })
   it('by author, with each series in order', () => expect(lines(SHELF, 'author')).toEqual(['A: Zinnia', 'F: Quillfeather, Tidewater, Hollow Hill, Nightjar, Evenfall', 'M: Pebble, Shingle']))
   it('by series, with the other series of an author next to it', () => {

@@ -1,4 +1,5 @@
 import { toIsbn13 } from '../../shared/isbn.ts'
+import { sameSeries } from '../../shared/match.ts'
 import { fingerprint, mergeReading, planImport } from '../../shared/plan.ts'
 import type { Book, FoundBook, ImportItem, Reader, ReaderId, Reading, ReadingFields, Source } from '../../shared/types.ts'
 import { safeCoverUrl } from './covers.ts'
@@ -38,6 +39,7 @@ export type Change =
   | { do: 'found'; id: string; at: number; more: FoundBook | null }
   | { do: 'countries'; of: Record<string, string> }
   | { do: 'inSeries'; of: InSeries }
+  | { do: 'dress'; ids: string[]; spine: string }
   | { do: 'remove'; id: string; at: number }
   | { do: 'putBack'; id: string }
   | { do: 'home'; id: string; home: boolean }
@@ -70,7 +72,7 @@ export type Outcome<C extends Change> = C extends { do: 'add' }
       : undefined
 
 const BLANK_BOOK = {
-  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null,
+  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null, seriesSpine: null,
   addedBy: null, addedAt: 0, lookedUpAt: null, importId: null, removedAt: null,
 }
 const BLANK_READING = { startedOn: null, finishedOn: null, rating: null, note: null, times: null }
@@ -168,6 +170,8 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
         !s || (b.series !== null && (b.series !== s.series || b.seriesNo)) ? b : { ...b, series: s.series, seriesNo: b.seriesNo ?? s.seriesNo }
       return [{ ...f, books: f.books.map((b) => said(b, c.of[b.id])) }]
     }
+    case 'dress':
+      return [{ ...f, books: f.books.map((b) => (c.ids.includes(b.id) ? { ...b, seriesSpine: c.spine } : b)) }]
     case 'remove':
       return swap(c.id, (b) => ({ ...b, removedAt: c.at }))
     case 'putBack':
@@ -222,7 +226,7 @@ function addSeries(f: ShelfFile, c: Extract<Change, { do: 'series' }>): [ShelfFi
   const have = new Map(c.have.map((h) => [h.id, h]))
   const books = next.books.map((b) => {
     const h = have.get(b.id)
-    return h && !b.series && c.name ? { ...b, series: c.name, seriesNo: b.seriesNo ?? h.seriesNo } : b
+    return h && c.name && (!b.series || sameSeries(b.series, c.name)) ? { ...b, series: b.series || c.name, seriesNo: b.seriesNo ?? h.seriesNo } : b
   })
   next = { ...next, books }
   for (const h of c.have) if (h.mark && books.some((b) => b.id === h.id)) next = mark(next, h.id, c.readBy, c.home)

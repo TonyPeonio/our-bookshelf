@@ -1,9 +1,10 @@
 import { countryName } from '../../shared/countries.ts'
+import { groupBy, mostCommon } from '../../shared/lists.ts'
 import { hash } from '../../shared/match.ts'
 import { hasRead, sayTimes, timesRead, type ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
 import { clothFor, clothOrder } from './palette.ts'
-import { byAuthor, groupBy, inOrder, mostCommon, newestTogether, places, sortTitle } from './together.ts'
+import { byAuthor, inOrder, newestTogether, places, sortTitle } from './together.ts'
 
 export const ARRANGE = {
   newest: 'Newest first',
@@ -148,12 +149,15 @@ export function spineSize(b: BookView, shelfHeight: number): { w: number; h: num
   const wide = b.pages ? 15 + Math.min(b.pages, 900) * 0.046 : 25 + (n % 13)
   return {
     w: Math.round(Math.max(23, Math.min(54, wide)) * (0.55 + 0.45 * scale)),
-    h: Math.round(shelfHeight * (0.74 + ((n >>> 5) % 19) / 100)),
+    // The books of a set are all as tall as each other.
+    h: Math.round(shelfHeight * (0.74 + (((b.set?.look ?? n) >>> 5) % 19) / 100)),
   }
 }
 
 const TAG_WIDTH = (text: string) => 18 + text.length * 7.4
 const EDGE = 10
+/** A little air on either side of a set. */
+const APART = 6
 
 export function packShelves(groups: Group[], width: number, shelfHeight: number, atLeast: number): Shelf[] {
   const shelves: Shelf[] = []
@@ -186,9 +190,20 @@ export function packShelves(groups: Group[], width: number, shelfHeight: number,
   for (const g of groups) {
     let first = true
     let named = false
-    for (const book of g.books) {
+    for (const [i, book] of g.books.entries()) {
       const { w, h } = spineSize(book, shelfHeight)
       if (first && x > EDGE && shelf!.books.length) x = Math.max(x + 14, g.label ? tagEnd + 10 : 0)
+      const last = shelf!.books.at(-1)?.book
+      if (!first && last && (last.set ?? null) !== (book.set ?? null)) x += APART
+      // A set that fits on the next shelf in one piece goes there, unless that would leave a big hole here.
+      if (book.set && last && last.set !== book.set && room - x < Math.max(100, width * 0.16)) {
+        const end = g.books.findIndex((b, j) => j > i && b.set !== book.set)
+        const whole = g.books.slice(i, end < 0 ? undefined : end).reduce((sum, b) => sum + spineSize(b, shelfHeight).w + 2, 0)
+        if (x + whole > room && whole < width - 2 * EDGE - 100) {
+          open()
+          named = false
+        }
+      }
       const tagW = g.label ? TAG_WIDTH(g.label) : 0
       if (x + (first && g.label ? Math.max(w, Math.min(tagW, room - EDGE)) : w) > room && shelf!.books.length) {
         open()
@@ -225,12 +240,13 @@ export const LEAN = (6 * Math.PI) / 180
 
 /* ---------- Fitting a title on a spine ---------- */
 
-export function fitTitle(title: string, w: number, h: number, wide: number): { text: string; size: number; lines: 1 | 2 } {
+/** `length` is how much of the spine the title may take up. */
+export function fitTitle(title: string, w: number, length: number, wide: number): { text: string; size: number; lines: 1 | 2 } {
   const short = title.length > 26 ? title.split(/\s*[:;(]\s*/)[0] : title
   const text = short.length > 58 ? short.slice(0, 56).replace(/\s+\S*$/, '') + '…' : short
-  const length = h * 0.66
   const one = Math.min(w * 0.54, length / (text.length * wide), 18)
-  const longest = Math.max(...text.split(' ').map((x) => x.length))
-  const two = Math.min(w * 0.36, (length * 1.7) / (text.length * wide), length / (longest * wide), 15)
-  return two > one && text.includes(' ') ? { text, size: Math.max(8.5, two), lines: 2 } : { text, size: Math.max(8.5, one), lines: 1 }
+  // The longer line of the two, broken where that makes it shortest.
+  const longer = Math.min(...[...text.matchAll(/ /g)].map(({ index: i }) => Math.max(i, text.length - i - 1)))
+  const two = Math.min(w * 0.36, length / (longer * wide), 15)
+  return two > one && text.includes(' ') ? { text, size: Math.max(7, two), lines: 2 } : { text, size: Math.max(7, one), lines: 1 }
 }

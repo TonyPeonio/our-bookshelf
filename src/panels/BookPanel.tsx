@@ -6,7 +6,7 @@ import { hasRead, sayTimes, SOURCE_WORDS, STATUS_WORDS, timesRead, type Reader, 
 import { Button, Charm, HeartsInput, Panel, RibbonMark, Tick } from '../bits.tsx'
 import { Cover } from '../shelf/Cover.tsx'
 import { clothFor, CLOTHS } from '../shelf/palette.ts'
-import { editBook, removeBook, saveReading, setHome, toast, type BookView } from '../store.ts'
+import { dressSeries, editBook, removeBook, saveReading, setHome, toast, type BookView } from '../store.ts'
 
 const today = () => {
   const d = new Date()
@@ -170,11 +170,11 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
       {input('isbn', 'ISBN', { inputMode: 'numeric', 'aria-invalid': badIsbn })}
       {input('coverUrl', 'Cover picture link', { type: 'url', placeholder: 'https://covers.openlibrary.org/…' })}
       <fieldset className="cloths">
-        <legend>Spine colour</legend>
+        <legend>{book.set ? `Spine colour of all ${book.set.ids.length} books in the series` : 'Spine colour'}</legend>
         {Object.entries(CLOTHS).map(([name, c]) => (
           <button
             key={name} type="button" aria-label={name} title={name} aria-pressed={clothFor(book) === name}
-            style={{ background: c.cloth }} onClick={() => void editBook(book.id, { spine: name })}
+            style={{ background: c.cloth }} onClick={() => void (book.set ? dressSeries(book.set, name) : editBook(book.id, { spine: name }))}
           />
         ))}
       </fieldset>

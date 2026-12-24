@@ -85,8 +85,14 @@ export function clothFromPixels(px: Uint8ClampedArray): string {
   return nearestCloth(...best.c)
 }
 
-export const clothFor = (b: { spine: string | null; title: string; authors: string }): string =>
-  b.spine && CLOTHS[b.spine] ? b.spine : NAMES[hash(b.title + b.authors) % NAMES.length]
+/** How different two cloths look. Black and white would be 1 apart. */
+export const apart = (a: string, b: string): number => {
+  const [x, y] = [LABS[NAMES.indexOf(a)], LABS[NAMES.indexOf(b)]]
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2])
+}
+
+export const clothFor = (b: { spine: string | null; title: string; authors: string; set?: { cloth: string } | null }): string =>
+  b.set ? b.set.cloth : b.spine && CLOTHS[b.spine] ? b.spine : NAMES[hash(b.title + b.authors) % NAMES.length]
 
 export const clothOrder = (name: string): number => {
   const [L, A, B] = LABS[NAMES.indexOf(name)] ?? [0, 0, 0]
