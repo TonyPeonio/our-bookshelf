@@ -184,6 +184,7 @@ test('everything can be saved as a spreadsheet', async () => {
   assert.equal(rows.length, 71)
   assert.deepEqual(rows[0].slice(0, 2), ['Title', 'Author'])
   assert.ok(rows[0].includes('Wren hearts'))
+  assert.equal(rows[1 + rows.slice(1).findIndex((r) => r[0] === 'Emma')][rows[0].indexOf('Wren times read')], 1)
   await page.keyboard.press('Escape')
 })
 

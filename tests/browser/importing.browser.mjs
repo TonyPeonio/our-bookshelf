@@ -260,6 +260,38 @@ test('the Kindle bookmark brings in every loan that has gone back', async () => 
   await page.getByLabel('Search the shelf').fill('')
 })
 
+test('the Kindle bookmark counts how often a book was borrowed', async () => {
+  await bringIn('Kindle and Kindle Unlimited')
+  const on = (acquiredDate, more = { statusFromPlatformSearch: 'Revoked' }) => ({ acquiredDate, ...more })
+  const now = [kindleItem('B0AGAIN', 'On Loan Again', 'Ku', on('March 1, 2026', {})), kindleItem('B0FIRST', 'First Time', 'Ku', on('March 2, 2026', {}))]
+  const back = [
+    ...['May 4, 2023', 'June 9, 2024', 'July 1, 2025'].map((d) => kindleItem('B0LOVED', 'Much Loved', 'Ku', on(d))),
+    // The very same loan is listed twice, and that isn't borrowing it twice.
+    ...Array(2).fill(kindleItem('B0ONCE', 'Only The Once', 'Ku', on('May 4, 2023'))),
+    kindleItem('B0AGAIN', 'On Loan Again', 'Ku', on('April 5, 2024')),
+    kindleItem('B0STAMP', 'By The Clock', 'Ku', { acquiredTime: 1700000000000, statusFromPlatformSearch: 'Revoked' }), kindleItem('B0STAMP', 'By The Clock', 'Ku', { acquiredTime: 1730000000000, statusFromPlatformSearch: 'Revoked' }),
+  ]
+  const { amazon } = await contentLibrary(now, back)
+  await amazon.getByText('2 books now, 2 from Kindle Unlimited. Plus 3 loans you’ve returned. You borrowed 3 of them more than once.').waitFor()
+  await amazon.getByRole('button', { name: 'Copy my list' }).click()
+  await amazon.getByText('Copied.').waitFor()
+  await amazon.close()
+  await page.bringToFront()
+  await page.getByRole('button', { name: 'Paste my list' }).click()
+  await page.getByText('You borrowed 3 more than once. Count each time as another read').waitFor()
+  await page.locator('.preview-list li', { hasText: 'Much Loved' }).getByText('borrowed 3 times').waitFor()
+  await picture(page, 'kindle-again')
+  assert.equal(await page.getByLabel('Status of On Loan Again').inputValue(), 'read')
+  assert.equal(await page.getByLabel('Status of First Time').inputValue(), '')
+  await page.getByRole('button', { name: 'Bring in 5 books' }).click()
+  await page.getByText('5 books joined the shelf').waitFor()
+  for (const [title, says] of [['Much Loved', 'Read 3 times'], ['On Loan Again', 'Read once'], ['Only The Once', 'Read once'], ['By The Clock', 'Read twice']]) {
+    await page.getByRole('button', { name: new RegExp('^' + title) }).click()
+    await page.locator('.reader-page', { hasText: 'Wren' }).getByText(says, { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+  }
+})
+
 test('the Kindle bookmark knows an old loan even when Amazon lists it with the current ones', async () => {
   await bringIn('Kindle and Kindle Unlimited')
   const back = Array.from({ length: 554 }, (_, i) => kindleItem('B0OLD' + i, 'Old Loan ' + i, 'Ku', { statusFromPlatformSearch: 'Revoked' }))

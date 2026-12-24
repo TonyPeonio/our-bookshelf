@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { STATUS_WORDS, type Reader } from '../../shared/types.ts'
+import { sayTimes, STATUS_WORDS, timesRead, type Reader } from '../../shared/types.ts'
 import { Charm, Hearts } from '../bits.tsx'
 import type { BookView } from '../store.ts'
 
@@ -41,7 +41,7 @@ export const BookPeek = ({ book, readers }: { book: BookView; readers: Reader[] 
       return (
         <span key={r.id} className="peek-reader">
           <Charm name={r.charm} size={12} />
-          {r.name}: {STATUS_WORDS[mine.status].toLowerCase()}
+          {r.name}: {STATUS_WORDS[mine.status].toLowerCase()}{mine.status === 'read' ? timesRead(mine) > 1 && ` ${sayTimes(timesRead(mine))}` : timesRead(mine) > 0 && ' again'}
           {mine.rating && <Hearts value={mine.rating} size={9} />}
         </span>
       )

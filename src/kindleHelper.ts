@@ -90,6 +90,9 @@ export function kindleHelper() {
     asin: string; title: string; authors?: string; originType?: string; productImage?: string; readStatus?: string
     /** Active, or Revoked for a loan that has gone back. */
     statusFromPlatformSearch?: string
+    /** When you got it, in words and as a moment. */
+    acquiredDate?: string
+    acquiredTime?: number | string
     bookProducerDetails?: { role?: string; name?: string }[]
   }
   const pageToken = async () => {
@@ -105,6 +108,7 @@ export function kindleHelper() {
     const csrfToken = await pageToken()
     // Amazon lists some books more than once, such as one you borrowed twice, so every different row is kept.
     const rows = new Map<string, Item>()
+    const day = (b: Item) => b.acquiredDate || (b.acquiredTime ? new Date(Number(b.acquiredTime)).toDateString() : '')
     const seen = new Set<string>()
     const read = async (which: object) => {
       const got = new Set<string>()
@@ -131,7 +135,7 @@ export function kindleHelper() {
           if (!b.asin || !b.title) continue
           got.add(b.asin)
           seen.add(b.asin)
-          const key = [b.asin, b.originType, b.statusFromPlatformSearch].join()
+          const key = [b.asin, b.originType, b.statusFromPlatformSearch, day(b)].join()
           if (!rows.has(key)) rows.set(key, b)
         }
         start += data.items.length
@@ -178,14 +182,17 @@ export function kindleHelper() {
       return {
         asin: b.asin, title: b.title, authors: names.length ? names : (b.authors || '').split(','), originType: b.originType,
         productUrl: b.productImage, readStatus: list.some((x) => x.readStatus === 'READ') ? 'READ' : b.readStatus, returned: !held,
+        // Amazon never says how often you read a book. Borrowing it again on another day is the nearest it gets.
+        borrowed: new Set(all.filter(unlimited).map(day).filter(Boolean)).size || 1,
       }
     })
 
     const here = items.filter((b) => !b.returned).length
     const held = items.filter((b) => unlimited(b) && !b.returned).length
     const back = items.filter((b) => unlimited(b) && b.returned).length
+    const again = items.filter((b) => b.borrowed > 1).length
     let summary = here + (here === 1 ? ' book' : ' books') + ' now, ' + held + ' from Kindle Unlimited. ' +
-      (back ? 'Plus ' + back + (back === 1 ? ' loan' : ' loans') + ' you’ve returned.'
+      (back ? 'Plus ' + back + (back === 1 ? ' loan' : ' loans') + ' you’ve returned.' + (again ? ' You borrowed ' + again + ' of them more than once.' : '')
         : whole ? 'Amazon didn’t list any you’ve returned.'
         : 'Amazon wouldn’t list the ones you’ve returned (' + trouble + ').')
     // Nobody can hold more than 20 loans. If this looks wrong, say what Amazon called everything: it helps to fix it, and names no books.
@@ -197,7 +204,7 @@ export function kindleHelper() {
       }
       summary += ' If that’s not right, these are Amazon’s own words for them: ' + Object.keys(words).map((w) => w + ' ' + words[w]).join(', ') + '.'
     }
-    offer({ from: 'bookshelf', v: 3, items }, summary)
+    offer({ from: 'bookshelf', v: 4, items }, summary)
   }
 
   const run = reader ? fromLibrary : fromContents

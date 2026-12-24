@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import type { ReaderId } from '../shared/types.ts'
+import { hasRead, type ReaderId } from '../shared/types.ts'
 import { Button, Charm, Choice, Icon, RibbonMark } from './bits.tsx'
 import { useTidying } from './details.ts'
 import { logNews } from './logFile.ts'
@@ -7,6 +7,7 @@ import { AddPanel } from './panels/AddPanel.tsx'
 import { BookPanel } from './panels/BookPanel.tsx'
 import { ChooseMe, Connect, Welcome } from './panels/Doorway.tsx'
 import { ImportPanel, type ImportFrom } from './panels/ImportPanel.tsx'
+import { SeriesPanel } from './panels/SeriesPanel.tsx'
 import { SettingsPanel } from './panels/SettingsPanel.tsx'
 import { Timeline } from './looking/Timeline.tsx'
 import { WorldMap } from './looking/WorldMap.tsx'
@@ -46,6 +47,7 @@ function Home() {
   // The installed app has a "Scan a book" shortcut, which opens /?do=scan.
   const [open, setOpen] = useState<Open>(() => (new URLSearchParams(location.search).get('do') === 'scan' ? { name: 'add', tab: 'scan' } : null))
   const [bookId, setBookId] = useState<string | null>(null)
+  const [seriesOf, setSeriesOf] = useState<string | null>(null)
   const [freshId, setFreshId] = useState<string | null>(null)
   const [light, setLight] = useState<Light>(lightNow())
   const tidying = useTidying()
@@ -74,10 +76,11 @@ function Home() {
 
   // Typing stays quick even while a big shelf is still rearranging itself.
   const words = useDeferredValue(text)
-  const groups = useMemo(() => arrangeBooks(filterBooks(books, { text: words, who, show }), arrange), [books, words, who, show, arrange])
+  const groups = useMemo(() => arrangeBooks(filterBooks(books, { text: words, who, show }), arrange, lib.me), [books, words, who, show, arrange, lib.me])
   const shown = groups.reduce((n, g) => n + g.books.length, 0)
   const filtered = !!text.trim() || who.length > 0 || show !== 'all'
   const book = bookId ? books.find((b) => b.id === bookId) : undefined
+  const member = seriesOf ? books.find((b) => b.id === seriesOf) : undefined
   const clear = () => {
     setText('')
     setWho([])
@@ -128,7 +131,7 @@ function Home() {
         </label>
         <div className="key" role="group" aria-label="Show only books read by">
           {lib.readers.map((r) => {
-            const n = books.filter((b) => b.by[r.id]?.status === 'read').length
+            const n = books.filter((b) => hasRead(b.by[r.id])).length
             const on = who.includes(r.id)
             return (
               <button
@@ -192,10 +195,11 @@ function Home() {
 
       {open?.name === 'map' && <WorldMap books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
       {open?.name === 'timeline' && <Timeline books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
-      {book && <BookPanel key={book.id} book={book} readers={lib.readers} me={lib.me} onClose={() => setBookId(null)} />}
-      {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} />}
+      {book && <BookPanel key={book.id} book={book} readers={lib.readers} me={lib.me} onSeries={setSeriesOf} onClose={() => setBookId(null)} />}
+      {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} onSeries={setSeriesOf} />}
       {open?.name === 'import' && <ImportPanel lib={lib} start={open.from} onClose={() => setOpen(null)} />}
       {open?.name === 'settings' && <SettingsPanel lib={lib} onClose={() => setOpen(null)} onLight={() => setLight(lightNow())} />}
+      {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} readers={lib.readers} me={lib.me} onClose={() => setSeriesOf(null)} />}
     </>
   )
 }

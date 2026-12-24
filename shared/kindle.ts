@@ -13,10 +13,14 @@ interface KindleRow {
   readStatus?: string
   /** A loan that has gone back. */
   returned?: boolean
+  /** How many times you borrowed it. */
+  borrowed?: number
 }
 
 export interface KindleBook extends ImportItem {
   percent: number
+  /** How many times it was borrowed. */
+  borrowed: number
 }
 
 /** Amazon writes authors as "Tolkien, J.R.R.:Lee, Alan:". */
@@ -44,16 +48,19 @@ const CODES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', a
 const plain = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39|#34);/g, (_, c: string) => CODES[c])
 
 /** Reads what the Kindle helper copied. `loanMarks` are other words that mean Kindle Unlimited, if Amazon renames it again. */
-export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[]; old: boolean } {
+export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[]; old: boolean; uncounted: boolean } {
   let rows: KindleRow[]
   // The second bookmark could take returned loans for books you still have.
   let old = false
+  // The third didn't count how often you borrowed a book.
+  let uncounted = false
   let ku: string[] = []
   try {
     const data = JSON.parse(text)
     rows = Array.isArray(data) ? data : (data.items ?? data.itemsList)
     if (Array.isArray(data.ku)) ku = data.ku.map(String)
     old = data.v === 2
+    uncounted = data.v === 3
     if (!Array.isArray(rows)) throw new Error('no items')
   } catch {
     throw new Error("That isn't a list from the Kindle bookmark. Click the bookmark on Amazon, press Copy my list, then paste here.")
@@ -86,9 +93,10 @@ export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] 
       current: !r.returned,
       readers: [reader],
       percent,
+      borrowed: isKu ? Math.max(1, Math.trunc(Number(r.borrowed)) || 1) : 0,
       // The last few percent are usually acknowledgements and "also by" pages.
       status: percent >= 95 || r.readStatus === 'READ' ? 'read' : isKu && percent > 0 ? 'reading' : null,
     })
   }
-  return { books, kuNow: books.filter((b) => b.kind === 'ku' && b.current).map((b) => b.externalId), marks: spotted ? [] : [...marks].map(([mark, count]) => ({ mark, count })), old }
+  return { books, kuNow: books.filter((b) => b.kind === 'ku' && b.current).map((b) => b.externalId), marks: spotted ? [] : [...marks].map(([mark, count]) => ({ mark, count })), old, uncounted }
 }

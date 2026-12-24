@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { Book, FoundBook, ImportItem, Library, Reader, ReaderId, Reading, ReadingFields, Source } from '../shared/types.ts'
 import { safeCoverUrl } from './home/covers.ts'
 import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
-import type { Change, Outcome, ShelfFile } from './home/file.ts'
+import type { Change, Outcome, ShelfFile, WholeSeries } from './home/file.ts'
 import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
 
@@ -282,6 +282,22 @@ export function removeBook(book: Book) {
 export function bringIn(items: ImportItem[], extra: { kuNow?: string[]; libbyUrl?: string } = {}) {
   const id = crypto.randomUUID()
   return { counts: save({ do: 'import', id, at: Date.now(), by: me(), items, ...extra }), undo: () => save({ do: 'undoImport', id }) }
+}
+
+/** Adds the rest of a series in one go. Says how many books that was, and how to take it all back. */
+export function addSeries(series: WholeSeries) {
+  const id = crypto.randomUUID()
+  const before = state.lib!
+  const { added, back } = save({ do: 'series', id, at: Date.now(), by: me(), ...series })
+  const undo = () => {
+    save({ do: 'undoImport', id })
+    for (const book of back) save({ do: 'remove', id: book, at: Date.now() })
+    for (const h of series.have.filter((x) => x.mark)) {
+      for (const r of series.readBy) saveReading(h.id, r, before.readings.find((x) => x.bookId === h.id && x.readerId === r) ?? null)
+      if (series.home && !before.sources.some((s) => s.kind === 'home' && s.bookId === h.id)) setHome(h.id, false)
+    }
+  }
+  return { added: added + back.length, undo }
 }
 
 /* ---------- The shelf as the screen wants it ---------- */

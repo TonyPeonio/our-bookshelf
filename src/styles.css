@@ -292,6 +292,13 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .status button:focus-visible, .tabs button:focus-visible { outline-offset: -5px; }
 .status button[aria-pressed='true']:focus-visible, .tabs button[aria-pressed='true']:focus-visible { outline-color: #fff; }
 .reader-more { margin-top: 14px; }
+.before { margin: 10px 0 0; }
+.how-often { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.how-often span { min-width: 104px; }
+.how-often button { width: 36px; height: 36px; padding: 0; border: 0; cursor: pointer; background: var(--paper-edge); clip-path: var(--notch); font-size: 1.15rem; line-height: 1; }
+.how-often button:hover:not(:disabled) { background: #d9c7a4; }
+.how-often button:disabled { opacity: 0.45; cursor: default; }
+.how-often button:focus-visible { outline-offset: -4px; }
 .hearts { display: inline-flex; gap: 2px; vertical-align: middle; }
 .heart-empty { fill: #d4c4a5; }
 .heart-full { fill: #c4505c; }
@@ -360,6 +367,21 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .preview-book { flex: 1; display: grid; min-width: 0; line-height: 1.25; }
 .preview-book > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-list select { width: 142px; flex: none; padding: 4px 8px; }
+.series-who { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 8px 0 10px; }
+.series-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; border-block: 2px solid var(--paper-edge); }
+.series-list li { border-top: 1px solid var(--paper-edge); }
+.series-list li:first-child { border-top: 0; }
+.series-list label, .series-list .have { display: grid; grid-template-columns: 20px 1.9em 1fr auto; align-items: center; gap: 10px; min-height: 46px; padding: 5px 4px; line-height: 1.25; }
+.series-list label { cursor: pointer; }
+.series-list input { width: 20px; height: 20px; margin: 0; accent-color: var(--moss); }
+.series-list .no { text-align: right; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.series-list .have .no { grid-column: 2; }
+.series-list .soft { font-size: 0.88rem; }
+.series-list.plain label { grid-template-columns: 20px 1fr auto; }
+.series-list.plain .have { grid-template-columns: 1fr auto; padding-left: 34px; }
+.series-list.plain .no { display: none; }
+.series-panel h3 { margin: 18px 0 6px; font-size: 1.1rem; }
+.series-panel > .panel-in > .row { margin-top: 16px; }
 
 /* The map and the timeline */
 .wide-panel { width: min(1080px, 100vw - 24px); }

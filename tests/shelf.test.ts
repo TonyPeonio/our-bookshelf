@@ -29,7 +29,7 @@ class Device {
     return (this.seen?.books ?? []).filter((b) => !b.removedAt)
   }
 }
-const READ: ReadingFields = { status: 'read', startedOn: null, finishedOn: null, rating: null, note: null }
+const READ: ReadingFields = { status: 'read', startedOn: null, finishedOn: null, rating: null, note: null, times: null }
 const row = (title: string, extra: Partial<ImportItem> = {}): ImportItem => ({ kind: 'log', externalId: title, title, authors: 'Jane Austen', readers: [1], status: 'read', ...extra })
 
 let home: TestHome
@@ -213,6 +213,43 @@ describe('books', () => {
     first.keeper.make({ do: 'remove', id, at: 6 })
     expect(first.add('', { book: emma })).toEqual({ id, already: false })
     expect(first.books).toHaveLength(1)
+  })
+})
+
+describe('a whole series', () => {
+  const part = (title: string, seriesNo: string) => ({ title, authors: 'Ada Finch', seriesNo })
+  const change = (more: Partial<Extract<Change, { do: 'series' }>> = {}): Change => ({
+    do: 'series', id: 's1', at: 5000, by: 1, name: 'The Lantern Road', add: [part('Hollow Hill', '2'), part('Nightjar', '3')], have: [], home: false, readBy: [1], ...more,
+  })
+  it('joins the shelf in one go, read by whoever read it', () => {
+    first.add('Tidewater', { id: 'one', book: { title: 'Tidewater', authors: 'Ada Finch' }, readBy: [2] })
+    expect(first.keeper.make(change({ have: [{ id: 'one', seriesNo: '1', mark: true }], home: true }))).toEqual({ added: 2, back: [] })
+    expect(first.books.map((b) => [b.title, b.series, b.seriesNo])).toEqual([['Tidewater', 'The Lantern Road', '1'], ['Hollow Hill', 'The Lantern Road', '2'], ['Nightjar', 'The Lantern Road', '3']])
+    expect(first.seen!.readings.filter((r) => r.readerId === 1).map((r) => r.status)).toEqual(['read', 'read', 'read'])
+    expect(first.seen!.readings.filter((r) => r.readerId === 2)).toHaveLength(1)
+    expect(first.seen!.sources.filter((s) => s.kind === 'home')).toHaveLength(3)
+  })
+  it('does no harm when it is made twice, or when a book turned up meanwhile', () => {
+    first.add('Nightjar', { id: 'early', book: { title: 'Nightjar', authors: 'Ada Finch' } })
+    first.keeper.make({ do: 'reading', id: 'early', reader: 1, fields: { ...READ, rating: 8, times: 4 } })
+    expect(first.keeper.make(change())).toEqual({ added: 1, back: [] })
+    expect(first.keeper.make(change())).toEqual({ added: 0, back: [] })
+    expect(first.books).toHaveLength(2)
+    expect(first.seen!.readings.find((r) => r.bookId === 'early')).toMatchObject({ rating: 8, times: 4 })
+    expect(first.books.find((b) => b.id === 'early')).toMatchObject({ series: 'The Lantern Road', seriesNo: '3' })
+  })
+  it('can be undone, and says which books it put back', () => {
+    first.add('Nightjar', { id: 'off', book: { title: 'Nightjar', authors: 'Ada Finch' } })
+    first.keeper.make({ do: 'remove', id: 'off', at: 2 })
+    expect(first.keeper.make(change())).toEqual({ added: 1, back: ['off'] })
+    first.keeper.make({ do: 'undoImport', id: 's1' })
+    expect(first.books.map((b) => b.id)).toEqual(['off'])
+  })
+  it('leaves a series that already has a name alone', () => {
+    first.add('Tidewater', { id: 'one', book: { title: 'Tidewater', authors: 'Ada Finch', series: 'Lantern Road', seriesNo: '1' } })
+    first.keeper.make(change({ add: [], have: [{ id: 'one', seriesNo: '7', mark: false }] }))
+    expect(first.books[0]).toMatchObject({ series: 'Lantern Road', seriesNo: '1' })
+    expect(first.seen!.readings).toEqual([])
   })
 })
 

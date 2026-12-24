@@ -32,6 +32,7 @@ export type Change =
   | { do: 'rename'; name: string }
   | { do: 'reader'; reader: Reader }
   | { do: 'add'; id: string; at: number; by: ReaderId | null; book: FoundBook; home: boolean; readBy: ReaderId[] }
+  | ({ do: 'series'; id: string; at: number; by: ReaderId | null } & WholeSeries)
   | { do: 'edit'; id: string; edit: Partial<Book> }
   | { do: 'found'; id: string; at: number; more: FoundBook | null }
   | { do: 'countries'; of: Record<string, string> }
@@ -41,6 +42,16 @@ export type Change =
   | { do: 'reading'; id: string; reader: ReaderId; fields: ReadingFields | null }
   | { do: 'import'; id: string; at: number; by: ReaderId | null; items: ImportItem[]; kuNow?: string[]; libbyUrl?: string }
   | { do: 'undoImport'; id: string }
+
+/** The rest of a series, picked from a list instead of scanned. */
+export interface WholeSeries {
+  name: string
+  add: FoundBook[]
+  /** The ones on the shelf already. `mark` says that these have been read too. */
+  have: { id: string; seriesNo: string | null; mark: boolean }[]
+  home: boolean
+  readBy: ReaderId[]
+}
 
 export interface Counts {
   add: number
@@ -52,13 +63,15 @@ export type Outcome<C extends Change> = C extends { do: 'add' }
   ? { id: string; already: boolean }
   : C extends { do: 'import' }
     ? Counts
-    : undefined
+    : C extends { do: 'series' }
+      ? { added: number; back: string[] }
+      : undefined
 
 const BLANK_BOOK = {
   authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null,
   addedBy: null, addedAt: 0, lookedUpAt: null, importId: null, removedAt: null,
 }
-const BLANK_READING = { startedOn: null, finishedOn: null, rating: null, note: null }
+const BLANK_READING = { startedOn: null, finishedOn: null, rating: null, note: null, times: null }
 const BLANK_SOURCE = { url: null, format: null, current: true, dueOn: null, seen: null }
 
 /* ---------- To and from text ---------- */
@@ -137,6 +150,8 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
       return [{ ...f, readers: f.readers.map((r) => (r.id === c.reader.id ? c.reader : r)) }]
     case 'add':
       return addOne(f, c)
+    case 'series':
+      return addSeries(f, c)
     case 'edit': {
       const kept = EDITABLE.filter((k) => k in c.edit)
       const edit = Object.fromEntries(kept.map((k) => [k, (k === 'coverUrl' ? safeCoverUrl(c.edit.coverUrl) : c.edit[k]) ?? (k === 'authors' ? '' : null)]))
@@ -156,7 +171,7 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
     }
     case 'reading': {
       const others = f.readings.filter((r) => !(r.bookId === c.id && r.readerId === c.reader))
-      return [{ ...f, readings: c.fields && has(c.id) ? [...others, { ...c.fields, bookId: c.id, readerId: c.reader }] : others }]
+      return [{ ...f, readings: c.fields && has(c.id) ? [...others, { ...BLANK_READING, ...c.fields, bookId: c.id, readerId: c.reader }] : others }]
     }
     case 'import':
       return bringIn(f, c)
@@ -173,22 +188,49 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
   }
 }
 
-function addOne(f: ShelfFile, c: Extract<Change, { do: 'add' }>): [ShelfFile, { id: string; already: boolean }] {
-  const [step] = planImport(forMatching(f.books), [], [{ ...c.book, kind: 'log', externalId: '', readers: [] }], [], () => c.id)
-  const id = step.bookId
-  const books =
-    step.do === 'add'
-      ? [...f.books, newBook(id, c.book, { addedAt: c.at, addedBy: c.by, importId: null })]
-      : // Scanning a book you once took off the shelf puts it back.
-        f.books.map((b) => (b.id === id ? { ...b, removedAt: null, isbn: b.isbn ?? (c.book.isbn || null) } : b))
+/** Says that these readers have read a book, and that it's at home. */
+function mark(f: ShelfFile, id: string, readBy: ReaderId[], home: boolean): ShelfFile {
   const readings = [...f.readings]
-  for (const reader of c.readBy) {
+  for (const reader of readBy) {
     const at = readings.findIndex((r) => r.bookId === id && r.readerId === reader)
     if (at < 0) readings.push({ ...BLANK_READING, bookId: id, readerId: reader, status: 'read' })
     else readings[at] = { ...readings[at], status: 'read' }
   }
   const atHome = f.sources.some((s) => s.kind === 'home' && s.bookId === id)
-  return [{ ...f, books, readings, sources: c.home && !atHome ? [...f.sources, homeSource(id)] : f.sources }, { id, already: step.do === 'update' }]
+  return { ...f, readings, sources: home && !atHome ? [...f.sources, homeSource(id)] : f.sources }
+}
+
+function addSeries(f: ShelfFile, c: Extract<Change, { do: 'series' }>): [ShelfFile, { added: number; back: string[] }] {
+  let next = f
+  let added = 0
+  const back: string[] = []
+  c.add.forEach((book, n) => {
+    const off = new Set(next.books.filter((b) => b.removedAt).map((b) => b.id))
+    // Earlier books get later times, so the series keeps its order when sorted by newest.
+    const [file, { id, already }] = addOne(next, { do: 'add', id: `${c.id}-${n}`, at: c.at - n, by: c.by, book: { ...book, series: c.name }, home: c.home, readBy: c.readBy }, c.id)
+    next = file
+    if (off.has(id)) back.push(id)
+    else if (!already) added++
+  })
+  const have = new Map(c.have.map((h) => [h.id, h]))
+  const books = next.books.map((b) => {
+    const h = have.get(b.id)
+    return h && !b.series && c.name ? { ...b, series: c.name, seriesNo: b.seriesNo ?? h.seriesNo } : b
+  })
+  next = { ...next, books }
+  for (const h of c.have) if (h.mark && books.some((b) => b.id === h.id)) next = mark(next, h.id, c.readBy, c.home)
+  return [next, { added, back }]
+}
+
+function addOne(f: ShelfFile, c: Extract<Change, { do: 'add' }>, importId: string | null = null): [ShelfFile, { id: string; already: boolean }] {
+  const [step] = planImport(forMatching(f.books), [], [{ ...c.book, kind: 'log', externalId: '', readers: [] }], [], () => c.id)
+  const id = step.bookId
+  const books =
+    step.do === 'add'
+      ? [...f.books, newBook(id, c.book, { addedAt: c.at, addedBy: c.by, importId })]
+      : // Scanning a book you once took off the shelf puts it back.
+        f.books.map((b) => (b.id === id ? { ...fillIn(b, c.book), removedAt: null } : b))
+  return [mark({ ...f, books }, id, c.readBy, c.home), { id, already: step.do === 'update' }]
 }
 
 function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile, Counts] {

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Reader } from '../../shared/types.ts'
+import { hasRead, type Reader } from '../../shared/types.ts'
 import { Choice, Panel } from '../bits.tsx'
 import { Peek, usePeek } from '../shelf/Peek.tsx'
 import type { BookView } from '../store.ts'
@@ -55,7 +55,7 @@ export function Timeline({ books: all, readers, onOpen, onClose }: { books: Book
   const { chapters, bars, undated, count } = times
   const most = Math.max(0, ...bars.map((b) => b.count))
   const busiest = bars.filter((b) => b.count === most)
-  const readBy = (b: BookView) => readers.filter((r) => b.by[r.id]?.status === 'read').map((r) => r.id)
+  const readBy = (b: BookView) => readers.filter((r) => hasRead(b.by[r.id])).map((r) => r.id)
 
   return (
     <Panel title="Our books through time" onClose={onClose} className="wide-panel">

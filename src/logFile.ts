@@ -2,7 +2,7 @@ import { countryName } from '../shared/countries.ts'
 import { parseCsv } from '../shared/csv.ts'
 import { sayDay } from '../shared/dates.ts'
 import type { Mapping, RawSheet } from '../shared/log.ts'
-import { SOURCE_WORDS, STATUS_WORDS, type Library, type ReaderId, type Status } from '../shared/types.ts'
+import { SOURCE_WORDS, STATUS_WORDS, timesRead, type Library, type ReaderId, type Status } from '../shared/types.ts'
 import { toViews } from './store.ts'
 
 export async function readWorkbook(file: File): Promise<RawSheet[]> {
@@ -108,6 +108,7 @@ export async function exportLibrary(lib: Library) {
     ...lib.readers.flatMap((r) => [
       text(r.name, 14, (b) => b.by[r.id] && STATUS_WORDS[b.by[r.id]!.status]),
       text(`${r.name} finished`, 18, (b) => sayDay(b.by[r.id]?.finishedOn ?? null)),
+      text(`${r.name} times read`, 10, (b) => timesRead(b.by[r.id])),
       text(`${r.name} hearts`, 10, (b) => (b.by[r.id]?.rating ? b.by[r.id]!.rating! / 2 : null)),
       text(`${r.name} notes`, 40, (b) => b.by[r.id]?.note),
     ]),

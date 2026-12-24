@@ -8,7 +8,7 @@ import { parseLibby } from '../shared/libby.ts'
 import { guessMapping, logToItems, readLogs, readStatus, type Cell, type LogSheet } from '../shared/log.ts'
 import { authorKey, ShelfIndex, splitSeries, surname } from '../shared/match.ts'
 import { mergeReading, planImport, fingerprint } from '../shared/plan.ts'
-import type { ImportItem, Reader } from '../shared/types.ts'
+import { sayTimes, timesRead, type ImportItem, type Reader } from '../shared/types.ts'
 
 const readers: Reader[] = [
   { id: 1, name: 'Wren', ribbon: 'berry', charm: 'leaf' },
@@ -225,13 +225,43 @@ describe('Kindle', () => {
     expect(books[1]).toMatchObject({ title: 'Salt & Smoke', authors: 'Peng Shepherd, Neil Gaiman', url: 'https://www.amazon.com/dp/B2' })
     expect(kuNow).toEqual(['B1'])
   })
+  it('counts how often a loan was borrowed, if the bookmark did', () => {
+    const list = (v: number, borrowed?: number) => parseKindle(JSON.stringify({ v, items: [{ asin: 'B01', title: 'Tidewater', originType: 'Ku', borrowed }, { asin: 'B02', title: 'Nightjar', originType: 'Purchase', borrowed: 1 }] }), 1)
+    expect(list(4, 3).books.map((b) => b.borrowed)).toEqual([3, 0])
+    expect(list(3).books.map((b) => b.borrowed)).toEqual([1, 0])
+    expect([1, 2, 3, 4].map((v) => list(v).uncounted)).toEqual([false, false, true, false])
+  })
   it('untangles author names', () => {
     expect(kindleAuthors(['Pratchett, Terry:Gaiman, Neil:'])).toBe('Terry Pratchett, Neil Gaiman')
   })
 })
 
+describe('how often a book was read', () => {
+  it('is once unless someone says so, and reading it again keeps the times before', () => {
+    expect([undefined, { status: 'want' as const, times: null }, { status: 'read' as const, times: null }, { status: 'read' as const, times: 3 }, { status: 'reading' as const, times: 1 }].map(timesRead)).toEqual([0, 0, 1, 3, 1])
+    expect([1, 2, 3].map(sayTimes)).toEqual(['once', 'twice', '3 times'])
+  })
+  const list = (rows: Cell[][]) => {
+    const sheets = readLogs({ name: 'Books', rows })
+    return logToItems(sheets, guessMapping(sheets), { readers, reader: 1, fallback: 'want' }).map((i) => [i.title, i.status, i.times])
+  }
+  it('comes from a column of the log', () => {
+    expect(list([['Title', 'Author', 'Read Count'], ['Tidewater', 'Ada Finch', 3], ['Hollow Hill', 'Ada Finch', 1], ['Nightjar', 'Ada Finch', 0]])).toEqual([
+      ['Tidewater', 'read', 3], ['Hollow Hill', 'read', undefined], ['Nightjar', 'want', undefined],
+    ])
+    expect(guessMapping(readLogs({ name: 'Books', rows: [['Title', 'Author', 'Times read', 'Average rating'], ['Tidewater', 'Ada Finch', 3, 4.2]] }))).toMatchObject({ 'Times read': 'times', 'Average rating': '' })
+  })
+  it('comes from a book finished on different days, but not from one that is simply there twice', () => {
+    expect(list([
+      ['Title', 'Author', 'Date finished'],
+      ['Tidewater', 'Ada Finch', '2022-05-01'], ['Tidewater', 'Ada Finch', '2024-07-09'], ['Tidewater', 'Ada Finch', '2022-05-01'], ['Tidewater', 'Ada Finch', null],
+      ['Hollow Hill', 'Ada Finch', '2023-01-02'], ['Hollow Hill', 'Ada Finch', '2023'],
+    ])).toEqual([['Tidewater', 'read', 2], ['Hollow Hill', 'read', undefined]])
+  })
+})
+
 describe('folding in a loan', () => {
-  const old = { status: 'stopped' as const, startedOn: null, finishedOn: null, rating: null, note: 'Not for me' }
+  const old = { status: 'stopped' as const, startedOn: null, finishedOn: null, rating: null, note: 'Not for me', times: null }
   const back = (kind: 'ku' | 'log'): ImportItem => ({ kind, externalId: 'x', title: 'Emma', authors: '', readers: [1], status: 'read', current: false })
   it('leaves a book you set aside alone when the loan goes back', () => {
     expect(mergeReading(old, back('ku'))).toEqual(old)
@@ -253,10 +283,19 @@ describe('planning an import', () => {
     expect(steps[3].bookId).toBe(steps[4].bookId)
   })
   it('lets the log correct itself, but never lets a loan undo a finished book', () => {
-    const old = { status: 'read' as const, startedOn: null, finishedOn: '2024-01-01', rating: 6, note: 'mine' }
+    const old = { status: 'read' as const, startedOn: null, finishedOn: '2024-01-01', rating: 6, note: 'mine', times: null }
     expect(mergeReading(old, item('Emma', { rating: 9 }))).toMatchObject({ rating: 9, finishedOn: '2024-01-01', note: 'mine' })
     expect(mergeReading(old, item('Emma', { kind: 'libby', status: 'reading', startedOn: '2023-12-01' }))).toMatchObject({ status: 'read', rating: 6, startedOn: '2023-12-01' })
     expect(mergeReading(null, item('Emma', { status: null }))).toBeNull()
+  })
+  it('keeps the highest count of how often a book was read', () => {
+    const old = { status: 'read' as const, startedOn: null, finishedOn: null, rating: null, note: null, times: 3 }
+    expect(mergeReading(old, item('Emma', { times: 2 }))!.times).toBe(3)
+    expect(mergeReading({ ...old, times: null }, item('Emma', { times: 2 }))!.times).toBe(2)
+    expect(mergeReading({ ...old, times: null }, item('Emma'))!.times).toBeNull()
+    // A row from before anyone counted is still the same row.
+    expect(fingerprint(item('Emma', { times: null }))).toBe(fingerprint(item('Emma')))
+    expect(fingerprint(item('Emma', { times: 2 }))).not.toBe(fingerprint(item('Emma')))
   })
 })
 

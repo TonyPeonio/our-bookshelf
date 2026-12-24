@@ -25,7 +25,7 @@ const remember = <T,>(key: string, start: T) => {
   }
 }
 
-export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start: 'scan' | 'search'; onClose: () => void; onAdded: (id: string) => void }) {
+export function AddPanel({ lib, start, onClose, onAdded, onSeries }: { lib: Library; start: 'scan' | 'search'; onClose: () => void; onAdded: (id: string) => void; onSeries: (id: string) => void }) {
   const [tab, setTab] = useState(start)
   const [home, setHome] = useState(() => remember('add-home', true))
   const [readBy, setReadBy] = useState<ReaderId[]>(() => remember('add-read', []))
@@ -119,6 +119,7 @@ export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start
                 </>
               )}
               {a.state === 'already' && <span className="soft">You already have this one</span>}
+              {a.id && <button type="button" className="link" aria-label={`Whole series of ${a.title}`} onClick={() => onSeries(a.id!)}>Whole series</button>}
               {a.state === 'unknown' && (
                 <button type="button" className="link" onClick={() => setTyping({ title: '', isbn: a.isbn! })}>Not known yet. Type its title</button>
               )}

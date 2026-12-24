@@ -38,6 +38,8 @@ export interface Reading {
   /** Half hearts, 1 to 10. */
   rating: number | null
   note: string | null
+  /** How many times they've read it to the end. Nothing means once, if they've read it at all. */
+  times: number | null
 }
 
 export type ReadingFields = Omit<Reading, 'bookId' | 'readerId'>
@@ -93,6 +95,7 @@ export interface ImportItem extends FoundBook {
   finishedOn?: string | null
   rating?: number | null
   note?: string | null
+  times?: number | null
   /** The log says there is a copy at home. */
   atHome?: boolean
 }
@@ -118,6 +121,11 @@ export const STATUS_WORDS: Record<Status, string> = {
   read: 'Read',
   stopped: 'Set aside',
 }
+
+/** Someone reading a book again has still read it before. */
+export const timesRead = (r?: Pick<Reading, 'status' | 'times'>): number => (!r ? 0 : r.status === 'read' ? Math.max(1, r.times ?? 1) : (r.times ?? 0))
+export const hasRead = (r?: Pick<Reading, 'status' | 'times'>): boolean => timesRead(r) > 0
+export const sayTimes = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
 export const SOURCE_WORDS: Record<SourceKind, string> = {
   home: 'At home',

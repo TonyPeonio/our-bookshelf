@@ -48,17 +48,22 @@ export function answers(names: string[], rows: Row[]): Map<string, string> {
   return found
 }
 
-/** Where authors are from, by name. Undefined when nobody answered, which is not the same as not knowing. */
-export async function whereFrom(names: string[]): Promise<Map<string, string> | undefined> {
+/** Asks Wikidata. Undefined when nobody answered, which is not the same as not knowing. */
+export async function ask<T>(query: string): Promise<T[] | undefined> {
   try {
     const res = await fetch(WIKIDATA, {
-      method: 'POST', headers: { accept: 'application/sparql-results+json' }, body: new URLSearchParams({ query: question(names) }),
+      method: 'POST', headers: { accept: 'application/sparql-results+json' }, body: new URLSearchParams({ query }),
       referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000),
     })
     if (!res.ok) return undefined
-    const { results } = (await res.json()) as { results: { bindings: Row[] } }
-    return answers(names, results.bindings)
+    return ((await res.json()) as { results: { bindings: T[] } }).results.bindings
   } catch {
     return undefined
   }
+}
+
+/** Where authors are from, by name. */
+export async function whereFrom(names: string[]): Promise<Map<string, string> | undefined> {
+  const rows = await ask<Row>(question(names))
+  return rows && answers(names, rows)
 }

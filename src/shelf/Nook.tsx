@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Reader } from '../../shared/types.ts'
+import { hasRead, type Reader } from '../../shared/types.ts'
 import { art, ribbonStyle } from '../bits.tsx'
 import { seasonOf, seasonStart, type Light } from '../season.ts'
 import type { BookView } from '../store.ts'
@@ -24,7 +24,7 @@ export function Nook({ books, readers, light, onOpen }: { books: BookView[]; rea
   }, [books, readers])
   const finished = useMemo(() => {
     const from = seasonStart(new Date())
-    return books.reduce((n, b) => n + readers.filter((r) => b.by[r.id]?.status === 'read' && (b.by[r.id]!.finishedOn ?? '') >= from).length, 0)
+    return books.reduce((n, b) => n + readers.filter((r) => hasRead(b.by[r.id]) && (b.by[r.id]!.finishedOn ?? '') >= from).length, 0)
   }, [books, readers])
   const stage = STAGES.filter((n) => finished >= n).length
   const plantText = finished

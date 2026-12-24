@@ -3,10 +3,10 @@ import { ShelfIndex, splitSeries } from '../../shared/match.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
 import type { FoundBook } from '../../shared/types.ts'
 
-const OL = 'https://openlibrary.org'
-const FIELDS = 'title,subtitle,author_name,cover_i,number_of_pages_median,first_publish_year,subject'
+export const OL = 'https://openlibrary.org'
+export const DOC_FIELDS = 'title,subtitle,author_name,cover_i,number_of_pages_median,first_publish_year,subject'
 
-interface OlDoc {
+export interface OlDoc {
   title: string
   subtitle?: string
   author_name?: string[]
@@ -24,7 +24,7 @@ interface OlEdition {
   subjects?: { name: string }[]
 }
 /** Undefined means nobody answered, which is not the same as an answer of "never heard of it". */
-async function getJson<T>(url: string): Promise<T | null | undefined> {
+export async function getJson<T>(url: string): Promise<T | null | undefined> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(12000), referrerPolicy: 'no-referrer' })
     return res.ok ? ((await res.json()) as T) : res.status >= 500 ? undefined : null
@@ -32,7 +32,7 @@ async function getJson<T>(url: string): Promise<T | null | undefined> {
     return undefined
   }
 }
-const NO_ANSWER = 'Open Library didn’t answer. Check your connection and try again.'
+export const NO_ANSWER = 'Open Library didn’t answer. Check your connection and try again.'
 
 const olCover = (id?: number) => (id ? `https://covers.openlibrary.org/b/id/${id}-L.jpg` : null)
 
@@ -42,7 +42,7 @@ function fullTitle(title: string, subtitle?: string): string {
     : title
 }
 
-function fromDoc(d: OlDoc): FoundBook {
+export function fromDoc(d: OlDoc): FoundBook {
   return {
     ...splitSeries(fullTitle(d.title, d.subtitle)),
     authors: (d.author_name ?? []).slice(0, 3).join(', '),
@@ -61,7 +61,7 @@ export async function lookupIsbn(isbn: string): Promise<FoundBook | null> {
   if (saved) return saved
   const [editions, works] = await Promise.all([
     getJson<Record<string, OlEdition>>(`${OL}/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`),
-    getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=isbn:${isbn}&limit=1&fields=${FIELDS}`),
+    getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=isbn:${isbn}&limit=1&fields=${DOC_FIELDS}`),
   ])
   const edition = editions?.[`ISBN:${isbn}`]
   const work = works?.docs?.[0] ? fromDoc(works.docs[0]) : null
@@ -91,7 +91,7 @@ export async function searchBooks(q: string, limit = 12): Promise<FoundBook[]> {
     const one = await lookupIsbn(isbn)
     return one ? [one] : []
   }
-  const found = await getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=${encodeURIComponent(q)}&limit=${limit}&fields=${FIELDS}`)
+  const found = await getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=${encodeURIComponent(q)}&limit=${limit}&fields=${DOC_FIELDS}`)
   if (found === undefined) throw new Error(NO_ANSWER)
   return (found?.docs ?? []).filter((d) => d.title).map(fromDoc)
 }

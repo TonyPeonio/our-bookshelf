@@ -48,18 +48,24 @@ export async function openBrowser(args = []) {
 }
 
 /** What Open Library would say about the books this test knows. */
-function openLibrary(url, known) {
+function openLibrary(url, known, series) {
   const isbn = url.searchParams.get('bibkeys')?.replace('ISBN:', '')
   if (url.pathname === '/api/books') {
     const b = known[isbn]
     return b ? { ['ISBN:' + isbn]: { title: b.title, authors: [{ name: b.authors }], number_of_pages: b.pages, subjects: b.genre ? [{ name: b.genre }] : [] } } : {}
   }
   const q = url.searchParams.get('q') ?? ''
+  if (/^(series_key|author|title):/.test(q)) {
+    // It only knows some of the books, and one of them by a boxed set.
+    const doc = (s, [no, title, year]) => ({ title, author_name: [s.author], first_publish_year: year, series_key: ['OL1L'], series_name: [s.name], series_position: [no], language: ['eng'] })
+    const docs = series.flatMap((s) => (q.startsWith('series_key') || q.includes(s.author) ? [...s.books.slice(0, 2).map((b) => doc(s, b)), doc(s, ['1-3', s.name + ' Box Set', 2020]), ...(q.startsWith('series_key') ? [] : (s.others ?? []).map((title) => ({ title, author_name: [s.author], language: ['eng'] })))] : []))
+    return { docs: q.startsWith('title') ? docs.filter((d) => q.includes(d.title)) : docs }
+  }
   return { docs: q.startsWith('isbn:') ? [] : Object.values(known).map((b) => ({ title: b.title, author_name: [b.authors], number_of_pages_median: b.pages })) }
 }
 
-/** A phone or a laptop. With `me` it is already in, as that reader. `from` is where Wikidata says authors are from. */
-export async function openDevice(browser, shelf, { me, storage = {}, known = {}, from = {}, ...options } = {}) {
+/** A phone or a laptop. With `me` it is already in, as that reader. `from` is where Wikidata says authors are from, and `series` what it knows of those. */
+export async function openDevice(browser, shelf, { me, storage = {}, known = {}, from = {}, series = [], ...options } = {}) {
   const localStorage = Object.entries({ ...(me ? { 'shelf-key': shelf.key, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
   const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: shelf.site, localStorage }] } })
   await context.route(BOOKS + '/**', async (route) => {
@@ -71,10 +77,15 @@ export async function openDevice(browser, shelf, { me, storage = {}, known = {},
   })
   const elsewhere = { 'access-control-allow-origin': '*' }
   await context.route('https://openlibrary.org/**', (r) =>
-    context.offline ? r.abort('internetdisconnected') : r.fulfill({ json: openLibrary(new URL(r.request().url()), known), headers: elsewhere }))
+    context.offline ? r.abort('internetdisconnected') : r.fulfill({ json: openLibrary(new URL(r.request().url()), known, series), headers: elsewhere }))
   await context.route('https://query.wikidata.org/**', async (r) => {
     if (context.offline) return r.abort('internetdisconnected')
     const asked = new URLSearchParams(r.request().postData()).get('query')
+    if (asked.includes('wdt:P179')) {
+      const parts = series.filter((s) => s.wiki !== false && asked.includes(`"${s.author}"@en`)).flatMap((s) => s.books.map(([no, title, year], i) =>
+        ({ s: { value: s.name }, series: { value: s.name }, part: { value: s.name + i }, title: { value: title }, ...(no && { no: { value: no } }), ...(year && { year: { value: String(year) } }) })))
+      return r.fulfill({ json: { results: { bindings: parts } }, headers: elsewhere })
+    }
     ;(context.asked ??= []).push(asked)
     const bindings = Object.entries(from).filter(([name]) => asked.includes(`"${name}"@en`)).map(([name, code], i) =>
       ({ name: { value: name }, who: { value: 'Q' + i }, known: { value: '9' }, writes: { value: '1' }, citizen: { value: code }, born: { value: '' } }))

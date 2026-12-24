@@ -342,6 +342,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
   const [bought, setBought] = useState(true)
   const [returnedIsRead, setReturnedIsRead] = useState(true)
+  const [againIsRead, setAgainIsRead] = useState(true)
   const [loanMarks, setLoanMarks] = useState<string[]>([])
   const [problem, setProblem] = useState('')
   const bookmark = useRef<HTMLAnchorElement>(null)
@@ -362,9 +363,14 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
     () =>
       (parsed?.books ?? [])
         .filter((b) => b.kind === 'ku' || bought)
-        .map((b) => ({ ...b, readers: [reader], status: b.status ?? (returnedIsRead && !b.current ? ('read' as const) : null) })),
-    [parsed, bought, returnedIsRead, reader],
+        .map((b) => {
+          // Every loan has gone back, except the one you hold now.
+          const back = againIsRead ? b.borrowed - Number(b.current) : Number(!b.current)
+          return { ...b, readers: [reader], status: b.status ?? (returnedIsRead && back > 0 ? ('read' as const) : null), times: returnedIsRead && back > 1 ? back : null }
+        }),
+    [parsed, bought, returnedIsRead, againIsRead, reader],
   )
+  const again = parsed?.books.filter((b) => b.borrowed > 1).length ?? 0
 
   if (parsed) {
     return (
@@ -373,6 +379,9 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
           <Whose lib={lib} value={reader} onChange={setReader} label="Whose Kindle is this?" />
           <Tick checked={bought} onChange={setBought}>Include books bought on Kindle, not just Kindle Unlimited</Tick>
           {parsed.books.some((b) => !b.current) && <Tick checked={returnedIsRead} onChange={setReturnedIsRead}>Count returned books as read</Tick>}
+          {again > 0 && returnedIsRead && (
+            <Tick checked={againIsRead} onChange={setAgainIsRead}>{again === 1 ? 'You borrowed one more than once.' : `You borrowed ${again} more than once.`} Count each time as another read</Tick>
+          )}
           {parsed.marks.map(({ mark, count }) => (
             <Tick
               key={mark} checked={loanMarks.includes(mark)}
@@ -387,8 +396,9 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
           ))}
         </div>
         {parsed.old && <p className="soft">This list is from an older bookmark, which could miss that a loan had gone back. Press Back for the new one.</p>}
+        {parsed.uncounted && <p className="soft">This list doesn’t say which loans you’ve had more than once. If you’d like to know, press Back for the new bookmark.</p>}
         {!parsed.books.some((b) => b.kind === 'ku') && <p className="soft">No Kindle Unlimited loans were found in this list.</p>}
-        <Preview key={[bought, returnedIsRead, reader, ...loanMarks].join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
+        <Preview key={[bought, returnedIsRead, againIsRead, reader, ...loanMarks].join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
       </>
     )
   }
@@ -399,7 +409,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
         <li>
           On a computer, drag this to your bookmarks bar:{' '}
           <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle loans</a>{' '}
-          If you can’t see the bar, press Ctrl+Shift+B. Delete any older one, called “Copy my Kindle history” or “Copy my Kindle shelf”.
+          If you can’t see the bar, press Ctrl+Shift+B. Delete any that you put there before.
         </li>
         <li>Open <a href="https://www.amazon.com/hz/mycd/digital-console/contentlist/booksAll/dateDsc/" target="_blank" rel="noreferrer">your Kindle books on Amazon</a> and sign in if it asks.</li>
         <li>Click the bookmark, wait for it to finish, and press <b>Copy my list</b>.</li>

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { hash, surname } from '../../shared/match.ts'
-import type { Reader } from '../../shared/types.ts'
+import { hasRead, type Reader } from '../../shared/types.ts'
 import { art, ribbonStyle } from '../bits.tsx'
 import type { BookView } from '../store.ts'
 import { fitTitle, ORNAMENTS, packShelves, type Group, type Placed, type Shelf } from './layout.ts'
@@ -19,7 +19,7 @@ const FACES = [
 const UPRIGHT = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
 
 export function describe(book: BookView, readers: Reader[]): string {
-  const who = readers.filter((r) => book.by[r.id]?.status === 'read').map((r) => r.name)
+  const who = readers.filter((r) => hasRead(book.by[r.id])).map((r) => r.name)
   const now = readers.filter((r) => book.by[r.id]?.status === 'reading').map((r) => r.name)
   return (
     `${book.title}${book.authors ? ` by ${book.authors}` : ''}. ` +
@@ -57,9 +57,9 @@ const Spine = memo(function Spine({
         {authorSize >= 7.5 && <span className="spine-author" style={{ fontSize: authorSize }}>{author}</span>}
       </span>
       {readers.map((r) => {
-        const status = book.by[r.id]?.status
-        if (status !== 'read' && status !== 'reading') return null
-        return <span key={r.id} className={`ribbon cut-${r.id} ${status === 'read' ? 'done' : 'mid'}`} style={ribbonStyle(r.ribbon)} />
+        const mine = book.by[r.id]
+        if (!hasRead(mine) && mine?.status !== 'reading') return null
+        return <span key={r.id} className={`ribbon cut-${r.id} ${hasRead(mine) ? 'done' : 'mid'}`} style={ribbonStyle(r.ribbon)} />
       })}
     </button>
   )

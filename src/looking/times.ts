@@ -1,10 +1,10 @@
-import type { ReaderId } from '../../shared/types.ts'
+import { hasRead, type ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
 
 /** Whose books to look at: everyone's, or one reader's. */
 export type Whose = 'all' | '1' | '2'
 const reading = (who: Whose): ReaderId[] => (who === 'all' ? [1, 2] : [Number(who) as ReaderId])
-export const whoseBooks = (books: BookView[], who: Whose) => (who === 'all' ? books : books.filter((b) => b.by[Number(who) as ReaderId]?.status === 'read'))
+export const whoseBooks = (books: BookView[], who: Whose) => (who === 'all' ? books : books.filter((b) => hasRead(b.by[Number(who) as ReaderId])))
 
 export interface Entry {
   book: BookView
@@ -57,7 +57,7 @@ export function whenRead(books: BookView[], who: Whose): Times {
   const entries: Entry[] = []
   const undated: BookView[] = []
   for (const book of books) {
-    const done = reading(who).flatMap((id) => (book.by[id]?.status === 'read' ? [{ id, day: book.by[id]!.finishedOn }] : []))
+    const done = reading(who).flatMap((id) => (hasRead(book.by[id]) ? [{ id, day: book.by[id]!.finishedOn }] : []))
     if (!done.length) continue
     const dated = group(done.filter((d) => d.day), (d) => d.day!.slice(0, 7))
     if (!dated.size) undated.push(book)
@@ -90,7 +90,7 @@ export function whenWritten(books: BookView[], who: Whose): Times {
   const dated = mine.filter((b) => b.year && b.year > 0)
   const decade = (year: number) => String(Math.floor(year / 10) * 10).padStart(4, '0')
   const entries = dated
-    .map((book): Entry => ({ book, by: reading(who).filter((id) => book.by[id]?.status === 'read'), day: String(book.year).padStart(4, '0') }))
+    .map((book): Entry => ({ book, by: reading(who).filter((id) => hasRead(book.by[id])), day: String(book.year).padStart(4, '0') }))
     .sort((a, b) => b.day.localeCompare(a.day) || a.book.title.localeCompare(b.book.title))
   const chapters = [...group(entries, (e) => e.day.slice(0, 2))]
     .map(([key, list]) => {

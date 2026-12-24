@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 import { countryName } from '../../shared/countries.ts'
-import type { Reader } from '../../shared/types.ts'
+import { hasRead, type Reader } from '../../shared/types.ts'
 import { Choice, Panel, RibbonMark } from '../bits.tsx'
 import { AT_ONCE, firstAuthor, whereFrom } from '../home/authors.ts'
 import { Peek, type Box } from '../shelf/Peek.tsx'
@@ -159,7 +159,7 @@ export function WorldMap({ books: all, readers, onOpen, onClose }: { books: Book
       heading.current?.scrollIntoView({ block: 'nearest' })
     })
   }
-  const by = (b: BookView) => readers.filter((r) => b.by[r.id]?.status === 'read').map((r) => r.id)
+  const by = (b: BookView) => readers.filter((r) => hasRead(b.by[r.id])).map((r) => r.id)
   const tip = (code: string) => {
     const here = places.get(code) ?? []
     return (
@@ -167,7 +167,7 @@ export function WorldMap({ books: all, readers, onOpen, onClose }: { books: Book
         <strong>{nameOf(code)}</strong>
         <span>{here.length ? books(here.length) : 'No books yet'}</span>
         {readers.map((r) => {
-          const n = here.filter((b) => b.by[r.id]?.status === 'read').length
+          const n = here.filter((b) => hasRead(b.by[r.id])).length
           return n ? <span key={r.id} className="peek-reader"><RibbonMark reader={r} /> {r.name} read {n}</span> : null
         })}
       </>

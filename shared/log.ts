@@ -27,6 +27,7 @@ export const FIELDS = {
   dnf: 'Gave up on it',
   finished: 'Date finished',
   started: 'Date started',
+  times: 'Times read',
   rating: 'Rating',
   note: 'Notes or review',
   reader: 'Who read it',
@@ -46,6 +47,7 @@ export type Mapping = Record<string, Field | ''>
 
 // Checked in order, so "Date Read" is a date before "Read" is a yes or no.
 const HEADER_WORDS: [Field | '', RegExp][] = [
+  ['times', /^((number|no|#) of |how many )?times( i| we)?( ve| have)?( read( it)?)?$|^read count$|^((number|no|#) of )?reads$/],
   ['', /average|avg|\bcount\b|date added|owned copies|position|times read|pages read|current page|cover|link|url|\bid\b|setting|set in/],
   ['isbn', /\bisbn/],
   ['dnf', /\bdnf\b|did ?(n t|nt|not) finish|abandon|gave up/],
@@ -327,13 +329,16 @@ export interface LogOptions {
   fallback: Status
 }
 
+/** A row, and every day it says the book was finished. */
+type LogRow = ImportItem & { days: string[] }
+
 export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOptions): ImportItem[] {
   const headersFor = (f: Field) => Object.keys(mapping).filter((h) => mapping[h] === f)
   const fieldCells = (f: Field) => headersFor(f).flatMap((h) => column(sheets, h))
   const top = Math.max(0, ...fieldCells('rating').map((c) => ratingNumber(c)?.value ?? 0))
   const scale = top <= 5 ? 5 : top <= 10 ? 10 : 100
   const dayFirst = dayComesFirst([...fieldCells('finished'), ...fieldCells('started')])
-  const items = new Map<string, ImportItem>()
+  const items = new Map<string, LogRow>()
   const each = (['reader1', 'reader2'] as const).map((f) => fieldCells(f))
   const mostOf = each.map((cells) => Math.max(0, ...cells.map((c) => (c instanceof Date ? 0 : (ratingNumber(c)?.value ?? 0))).filter((n) => n <= 10)))
   const joined = !headersFor('author').length && !headersFor('authorLast').length && mostly(fieldCells('title').map(word).filter(Boolean), isJoined)
@@ -369,9 +374,10 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
 
       const finishedOn = parseDay(get('finished'), { dayFirst, yearHint })
       const startedOn = parseDay(get('started'), { dayFirst, yearHint })
+      const times = parseInt(word(get('times')), 10)
       let status = readStatus(get('status')) ?? sheetStatus
       if (!status || (status === 'want' && finishedOn)) {
-        status = finishedOn ? 'read' : startedOn ? 'reading' : opts.fallback
+        status = finishedOn || times > 0 ? 'read' : startedOn ? 'reading' : opts.fallback
       }
       const gaveUp = word(get('dnf'))
       if (gaveUp && !NO.test(gaveUp)) status = 'stopped'
@@ -411,11 +417,13 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
         finishedOn: finishedOn ?? (status === 'read' && yearHint ? String(yearHint) : null),
         rating,
         note: word(get('note')).slice(0, 4000) || null,
+        ...(times > 1 && times < 1000 ? { times } : {}),
         atHome: /^(y|yes|true|x|1|✓|✔|own(ed)?)/.test(owned) || (onShelf && /\b(own(ed)?|bought|purchased?|home|our shelf|my shelf|gift)\b/i.test(where)),
       }
       const keep = (i: ImportItem) => {
         const before = items.get(i.externalId)
-        items.set(i.externalId, before ? secondReading(before, i) : i)
+        const now = { ...i, days: i.status === 'read' && i.finishedOn ? [i.finishedOn] : [] }
+        items.set(i.externalId, before ? secondReading(before, now) : now)
       }
       if (at.reader1 < 0 && at.reader2 < 0) {
         keep(item)
@@ -426,24 +434,27 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
         const mine = oneReader(get(`reader${id}`), mostOf[id - 1], { dayFirst, yearHint })
         return mine ? [{ id, mine }] : []
       })
-      if (!said.length) keep({ ...item, status: null, startedOn: null, finishedOn: null, rating: null })
+      if (!said.length) keep({ ...item, status: null, startedOn: null, finishedOn: null, rating: null, times: null })
       for (const { id, mine } of said) {
         // Dates, ratings and notes elsewhere on the row belong to the log's owner, or to the only one who read it.
         const owns = said.length === 1 || id === opts.reader
         keep({
           ...item, externalId: idFor([id]), readers: [id], status: mine.status,
           startedOn: owns ? item.startedOn : null, finishedOn: mine.finishedOn ?? (owns ? finishedOn : null),
-          rating: mine.rating ?? (owns ? item.rating : null), note: owns ? item.note : null,
+          rating: mine.rating ?? (owns ? item.rating : null), note: owns ? item.note : null, times: owns ? item.times : null,
         })
       }
     }
   }
-  return foldTogether([...items.values()])
+  return foldTogether([...items.values()]).map(({ days, times, ...i }) => {
+    const n = Math.max(days.length, times ?? 0)
+    return n > 1 ? { ...i, times: n } : i
+  })
 }
 
 /** A book can still be on the list of books to read long after it was read. It's one book, and the reading counts. */
-function foldTogether(items: ImportItem[]): ImportItem[] {
-  const kept = new Map<string, ImportItem>()
+function foldTogether(items: LogRow[]): LogRow[] {
+  const kept = new Map<string, LogRow>()
   const indexes = new Map<string, ShelfIndex>()
   for (const i of items) {
     const who = i.readers.join()
@@ -460,14 +471,16 @@ function foldTogether(items: ImportItem[]): ImportItem[] {
 }
 
 /** The same book on two rows is a re-read: keep the latest date and anything only one row knows. */
-function secondReading(a: ImportItem, b: ImportItem): ImportItem {
+function secondReading(a: LogRow, b: LogRow): LogRow {
   const wish = (i: ImportItem) => i.status === 'want'
   const [old, fresh] = wish(a) !== wish(b) ? (wish(a) ? [a, b] : [b, a]) : (a.finishedOn ?? '') > (b.finishedOn ?? '') ? [b, a] : [a, b]
-  const out: ImportItem = { ...fresh }
-  for (const k of Object.keys(old) as (keyof ImportItem)[]) {
+  const out: LogRow = { ...fresh }
+  for (const k of Object.keys(old) as (keyof LogRow)[]) {
     if (out[k] === null || out[k] === undefined || out[k] === '') out[k] = old[k] as never
   }
   if (a.status === 'read' || b.status === 'read') out.status = 'read'
   out.atHome = a.atHome || b.atHome
+  // Only another day is another reading. The same book is often on two lists, and "2024" can be the same day as "2024-03-18".
+  out.days = [...a.days, ...b.days].filter((d, i, all) => !all.some((o, n) => n !== i && o.startsWith(d) && (o !== d || n < i)))
   return out
 }

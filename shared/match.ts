@@ -1,6 +1,6 @@
 import { toIsbn13 } from './isbn.ts'
 
-const plain = (s: string) =>
+export const plain = (s: string) =>
   s
     .normalize('NFKD')
     .replace(/[\u0300-\u036f'’`]/g, '')

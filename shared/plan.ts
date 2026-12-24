@@ -31,6 +31,7 @@ export function fingerprint(i: ImportItem): string {
       i.title, i.authors, i.series ?? '', i.seriesNo ?? '', i.isbn ?? '', i.pages ?? '', i.format ?? '', i.readers,
       i.status ?? '', i.startedOn ?? '', i.finishedOn ?? '', i.rating ?? '', i.note ?? '', i.current ?? true,
       i.dueOn ?? '', i.atHome ?? false, ...(i.country ? [i.country] : []),
+      ...(i.times ? ['x' + i.times] : []),
     ]),
   ).toString(36)
 }
@@ -99,6 +100,7 @@ export function mergeReading(old: ReadingFields | null, item: ImportItem): Readi
     finishedOn: item.finishedOn ?? null,
     rating: item.rating ?? null,
     note: item.note ?? null,
+    times: item.times ?? null,
   }
   if (!old) return fresh
   const logWins = item.kind === 'log'
@@ -109,5 +111,7 @@ export function mergeReading(old: ReadingFields | null, item: ImportItem): Readi
     finishedOn: pick(old.finishedOn, fresh.finishedOn),
     rating: pick(old.rating, fresh.rating),
     note: pick(old.note, fresh.note),
+    // Nobody unreads a book, and a list may not know about every time.
+    times: Math.max(old.times ?? 0, fresh.times ?? 0) || null,
   }
 }

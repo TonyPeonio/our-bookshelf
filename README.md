@@ -6,6 +6,8 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 
 - **See who has read what.** A finished book gets a small ribbon peeking out under its spine, one colour for each of you.
 - **Scan barcodes** with a phone camera, one book after another. Photos and typed ISBNs work too.
+- **Add a whole series at once** from any one of its books, if you've read them all and don't want to scan each one.
+- **Count how often you've read a book,** and line the shelf up by it.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
 - **See where your books come from** on a map of the world, by the country of the author.
@@ -56,6 +58,18 @@ Amazon has no official way to connect. This uses a small bookmark that you click
 
 It relies on the way Amazon's own page works, so it could stop working if Amazon changes that page. Amazon doesn't offer or support this, so check that you are comfortable with its terms of use.
 
+Amazon doesn't say how often you read a book. The nearest it gets is a loan you borrowed again on another day. The bookmark counts those, and you can choose to count each one as another read.
+
+## A whole series
+
+Open a book and press **Add the whole series**, or press **Whole series** next to one you just scanned. You get a list of the series in order, with the books on your shelf already marked. Say who has read them, untick any you haven't, and add the rest in one go. Short stories in between and books that aren't out yet start unticked.
+
+The lists come from [Wikidata](https://www.wikidata.org) and [Open Library](https://openlibrary.org), which volunteers write, so now and then one is missing or has a gap. Then you can pick from the author's other books instead.
+
+## How often you've read a book
+
+A book you have read says **Read once**, with buttons to change it. If you mark it as **Reading** again and finish it, that is one more. A book log counts too, if it has a column for it or the same book with different dates. To see your most read books first, arrange the shelf **By times I've read it**.
+
 ## The map and the timeline
 
 Both are under the shelf's name.
@@ -66,7 +80,7 @@ Both are under the shelf's name.
 
 ## Good to know
 
-- Book details and covers come from [Open Library](https://openlibrary.org), and authors' countries from [Wikidata](https://www.wikidata.org). The shapes on the map are from [Natural Earth](https://www.naturalearthdata.com).
+- Book details and covers come from [Open Library](https://openlibrary.org), authors' countries from [Wikidata](https://www.wikidata.org), and series from both. The shapes on the map are from [Natural Earth](https://www.naturalearthdata.com).
 - One shelf, for two people.
 - Your books are only ever with that small program and on your own devices. Open Library sees the titles and barcodes that are looked up, and Wikidata the names of the authors.
 

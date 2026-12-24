@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { COUNTRIES, countryName } from '../../shared/countries.ts'
 import { parseDay, sayDay } from '../../shared/dates.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
-import { SOURCE_WORDS, STATUS_WORDS, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
+import { hasRead, sayTimes, SOURCE_WORDS, STATUS_WORDS, timesRead, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
 import { Button, Charm, HeartsInput, Panel, RibbonMark, Tick } from '../bits.tsx'
 import { Cover } from '../shelf/Cover.tsx'
 import { clothFor, CLOTHS } from '../shelf/palette.ts'
@@ -12,7 +12,7 @@ const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const BLANK: ReadingFields = { status: 'want', startedOn: null, finishedOn: null, rating: null, note: null }
+const BLANK: ReadingFields = { status: 'want', startedOn: null, finishedOn: null, rating: null, note: null, times: null }
 
 function DayInput({ label, value, onSave }: { label: string; value: string | null; onSave: (v: string | null) => void }) {
   const [text, setText] = useState(sayDay(value))
@@ -44,8 +44,11 @@ function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: 
   const [note, setNote] = useState(mine?.note ?? '')
   useEffect(() => setNote(mine?.note ?? ''), [mine?.note])
   const fields: ReadingFields = mine
-    ? { status: mine.status, startedOn: mine.startedOn, finishedOn: mine.finishedOn, rating: mine.rating, note: mine.note }
+    ? { status: mine.status, startedOn: mine.startedOn, finishedOn: mine.finishedOn, rating: mine.rating, note: mine.note, times: mine.times }
     : BLANK
+  const times = timesRead(mine)
+  /** How it was before "Read" was tapped away, for a change of mind. */
+  const before = useRef<ReadingFields | null>(null)
   const save = (edit: Partial<ReadingFields>) => saveReading(book.id, reader.id, { ...fields, ...edit })
 
   const choose = (status: Status) => {
@@ -57,9 +60,16 @@ function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: 
       }
       return
     }
-    const edit: Partial<ReadingFields> = { status }
-    if (status === 'reading' && !fields.startedOn) edit.startedOn = today()
-    if (status === 'read' && mine?.status === 'reading' && !fields.finishedOn) edit.finishedOn = today()
+    if (status === 'read' && before.current) {
+      void save(before.current)
+      before.current = null
+      return
+    }
+    if (mine?.status === 'read') before.current = fields
+    // Picking a book up again doesn't undo the times before, and finishing it makes one more.
+    const edit: Partial<ReadingFields> = { status, times: status === 'read' ? (times ? times + 1 : null) : times || null }
+    if (status === 'reading' && (times || !fields.startedOn)) edit.startedOn = today()
+    if (status === 'read' && mine?.status === 'reading' && (times || !fields.finishedOn)) edit.finishedOn = today()
     void save(edit)
     if (status === 'read') toast({ title: `${reader.name} finished a book`, text: book.title, charm: reader.charm })
   }
@@ -70,15 +80,23 @@ function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: 
         <Charm name={reader.charm} />
         {reader.name}
         {me && <small>you</small>}
-        {mine?.status === 'read' && <RibbonMark reader={reader} />}
+        {hasRead(mine) && <RibbonMark reader={reader} />}
       </h3>
       <div className="status" role="group" aria-label={`${reader.name} and this book`}>
         {(Object.keys(STATUS_WORDS) as Status[]).map((s) => (
           <button key={s} type="button" aria-pressed={mine?.status === s} onClick={() => choose(s)}>{STATUS_WORDS[s]}</button>
         ))}
       </div>
+      {mine && mine.status !== 'read' && times > 0 && <p className="soft small before">Read {sayTimes(times)} before</p>}
       {mine && mine.status !== 'want' && (
         <div className="reader-more">
+          {mine.status === 'read' && (
+            <div className="how-often" role="group" aria-label={`How often ${reader.name} has read it`}>
+              <span role="status">Read {sayTimes(times)}</span>
+              <button type="button" aria-label="Once less" disabled={times < 2} onClick={() => void save({ times: times > 2 ? times - 1 : null })}>−</button>
+              <button type="button" aria-label="Once more" disabled={times > 998} onClick={() => void save({ times: times + 1 })}>+</button>
+            </div>
+          )}
           {mine.status !== 'reading' && <HeartsInput value={mine.rating} onChange={(rating) => void save({ rating })} label={`${reader.name}'s hearts`} />}
           {mine.status === 'read'
             ? <DayInput label="Finished" value={mine.finishedOn} onSave={(finishedOn) => void save({ finishedOn })} />
@@ -166,7 +184,7 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
   )
 }
 
-export function BookPanel({ book, readers, me, onClose }: { book: BookView; readers: Reader[]; me: number | null; onClose: () => void }) {
+export function BookPanel({ book, readers, me, onSeries, onClose }: { book: BookView; readers: Reader[]; me: number | null; onSeries: (id: string) => void; onClose: () => void }) {
   const [editing, setEditing] = useState(false)
   const home = book.sources.some((s) => s.kind === 'home')
   // Two logs can both mention a book. Say each different thing once.
@@ -220,6 +238,7 @@ export function BookPanel({ book, readers, me, onClose }: { book: BookView; read
                 </p>
               </div>
               <div className="row book-tools">
+                <Button kind="quiet" onClick={() => onSeries(book.id)}>Add the whole series</Button>
                 <Button kind="quiet" onClick={() => setEditing(true)}>Edit details</Button>
                 <Button
                   kind="quiet"

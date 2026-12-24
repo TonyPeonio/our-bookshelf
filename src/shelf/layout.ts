@@ -1,6 +1,6 @@
 import { countryName } from '../../shared/countries.ts'
 import { hash, surname } from '../../shared/match.ts'
-import type { ReaderId } from '../../shared/types.ts'
+import { hasRead, sayTimes, timesRead, type ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
 import { clothFor, clothOrder } from './palette.ts'
 
@@ -12,6 +12,7 @@ export const ARRANGE = {
   genre: 'By genre',
   series: 'By series',
   finished: 'By when we read it',
+  times: 'By times I’ve read it',
 } as const
 export type Arrange = keyof typeof ARRANGE
 
@@ -41,14 +42,14 @@ export function filterBooks(books: BookView[], f: Filter): BookView[] {
       const text = fold(`${b.title} ${b.authors} ${b.series ?? ''} ${b.genre ?? ''} ${b.country ? countryName(b.country) : ''} ${b.isbn ?? ''}`)
       if (!words.every((w) => text.includes(w))) return false
     }
-    if (!f.who.every((r) => b.by[r]?.status === 'read')) return false
+    if (!f.who.every((r) => hasRead(b.by[r]))) return false
     switch (f.show) {
       case 'all':
         return true
       case 'want':
         return b.by[1]?.status === 'want' || b.by[2]?.status === 'want'
       case 'unread':
-        return b.by[1]?.status !== 'read' && b.by[2]?.status !== 'read'
+        return !readByAny(b)
       default:
         return b.sources.some((s) => s.kind === f.show)
     }
@@ -58,8 +59,8 @@ export function filterBooks(books: BookView[], f: Filter): BookView[] {
 const shelvedAs = (b: BookView) => fold(surname(b.authors))
 const sortTitle = (t: string) => fold(t).replace(/^(the|a|an) /, '')
 const letter = (s: string) => (/^[a-z]/.test(s) ? s[0].toUpperCase() : '#')
-const lastRead = (b: BookView) => [b.by[1], b.by[2]].map((r) => (r?.status === 'read' ? (r.finishedOn ?? '') : '')).sort().at(-1)!
-const hasRead = (b: BookView) => b.by[1]?.status === 'read' || b.by[2]?.status === 'read'
+const lastRead = (b: BookView) => [b.by[1], b.by[2]].map((r) => (hasRead(r) ? (r!.finishedOn ?? '') : '')).sort().at(-1)!
+const readByAny = (b: BookView) => hasRead(b.by[1]) || hasRead(b.by[2])
 const seriesPlace = (b: BookView) => Number(b.seriesNo) || 0
 
 export interface Group {
@@ -67,7 +68,8 @@ export interface Group {
   books: BookView[]
 }
 
-export function arrangeBooks(books: BookView[], how: Arrange): Group[] {
+/** `me` is whoever is looking, for the arrangement that counts how often they've read each book. */
+export function arrangeBooks(books: BookView[], how: Arrange, me: ReaderId | null = null): Group[] {
   const byAuthor = (a: BookView, b: BookView) =>
     shelvedAs(a).localeCompare(shelvedAs(b)) || (a.series ?? '').localeCompare(b.series ?? '') || seriesPlace(a) - seriesPlace(b) ||
     sortTitle(a.title).localeCompare(sortTitle(b.title))
@@ -96,12 +98,16 @@ export function arrangeBooks(books: BookView[], how: Arrange): Group[] {
       return [...group(some, (b) => b.series!), ...(none.length ? [{ label: 'On their own', books: none.sort(byAuthor) }] : [])]
     }
     case 'finished': {
-      const [read, not] = [list.filter(hasRead), list.filter((b) => !hasRead(b))]
+      const [read, not] = [list.filter(readByAny), list.filter((b) => !readByAny(b))]
       read.sort((a, b) => lastRead(b).localeCompare(lastRead(a)))
       return [
         ...group(read, (b) => lastRead(b).slice(0, 4) || 'Some time ago'),
         ...(not.length ? [{ label: 'Still to come', books: not.sort(byAuthor) }] : []),
       ]
+    }
+    case 'times': {
+      const mine = (b: BookView) => timesRead(b.by[me ?? 1])
+      return group(list.sort((a, b) => mine(b) - mine(a) || byAuthor(a, b)), (b) => (mine(b) ? `Read ${sayTimes(mine(b))}` : 'Not read yet'))
     }
   }
 }

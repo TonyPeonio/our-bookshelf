@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { sayDay } from '../../shared/dates.ts'
 import { planImport } from '../../shared/plan.ts'
-import { SOURCE_WORDS, STATUS_WORDS, type ImportItem, type Library, type Status } from '../../shared/types.ts'
+import { sayTimes, SOURCE_WORDS, STATUS_WORDS, type ImportItem, type Library, type Status } from '../../shared/types.ts'
 import { Button, Hearts } from '../bits.tsx'
 import { bringIn, complain, toast } from '../store.ts'
 
@@ -92,7 +92,7 @@ export function Preview({
                   <span className="preview-book">
                     <strong>{i.title}</strong>
                     <span className="soft">
-                      {[mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind] + (i.current === false ? ', returned' : ''), 'percent' in i && i.percent ? `${String(i.percent)}%` : '', i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
+                      {[mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind] + (i.current === false ? ', returned' : ''), 'percent' in i && i.percent ? `${String(i.percent)}%` : '', 'borrowed' in i && Number(i.borrowed) > 1 && `borrowed ${sayTimes(Number(i.borrowed))}`, kind === 'log' && i.times && `read ${sayTimes(i.times)}`, i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
                         .filter(Boolean)
                         .join(', ')}
                     </span>
