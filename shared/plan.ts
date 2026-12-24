@@ -1,5 +1,5 @@
-import { hash, ShelfIndex, type Matchable } from './match.ts'
-import type { ImportItem, ReadingFields, Status } from './types.ts'
+import { hash, ShelfIndex, titleKeys, type Matchable } from './match.ts'
+import type { ImportItem, Reading, ReadingFields, Status } from './types.ts'
 
 export interface ShelfBook extends Matchable {
   removed?: boolean
@@ -20,6 +20,8 @@ export interface Step {
   do: 'add' | 'update' | 'same' | 'leave'
   item: ImportItem
   bookId: string
+  /** The same row of the log, on the shelf under the wrong author's name. */
+  misread?: string
 }
 
 /** Everything the import says about a row, so an untouched row can be skipped next time. */
@@ -28,7 +30,7 @@ export function fingerprint(i: ImportItem): string {
     JSON.stringify([
       i.title, i.authors, i.series ?? '', i.seriesNo ?? '', i.isbn ?? '', i.pages ?? '', i.format ?? '', i.readers,
       i.status ?? '', i.startedOn ?? '', i.finishedOn ?? '', i.rating ?? '', i.note ?? '', i.current ?? true,
-      i.dueOn ?? '', i.atHome ?? false,
+      i.dueOn ?? '', i.atHome ?? false, ...(i.country ? [i.country] : []),
     ]),
   ).toString(36)
 }
@@ -38,15 +40,23 @@ export function planImport(
   books: ShelfBook[],
   sources: KnownSource[],
   items: ImportItem[],
+  readings: Reading[],
   newId: () => string = () => crypto.randomUUID(),
 ): Step[] {
   const removed = new Set(books.filter((b) => b.removed).map((b) => b.id))
   // Books still on the shelf are indexed first, so they win over a removed copy of the same book.
   const index = new ShelfIndex([...books].sort((a, b) => Number(!!a.removed) - Number(!!b.removed)))
   const known = new Map(sources.map((s) => [s.kind + '\n' + s.externalId, s]))
+  const misread = misreadBooks(books, sources, readings)
   return items.map((item) => {
     const source = known.get(item.kind + '\n' + item.externalId)
-    const bookId = source?.bookId ?? index.find(item)
+    const found = source?.bookId ?? index.find(item)
+    const wrong = source ? undefined : misread(item)
+    const bookId = found ?? wrong
+    if (bookId && wrong && wrong !== found && !removed.has(bookId)) {
+      index.add({ id: bookId, title: item.title, authors: item.authors, isbn: null })
+      return { do: 'update', item, bookId, misread: wrong }
+    }
     if (!bookId) {
       const id = newId()
       index.add({ id, title: item.title, authors: item.authors, isbn: item.isbn ?? null })
@@ -56,6 +66,20 @@ export function planImport(
     if (source && source.seen === fingerprint(item)) return { do: 'same', item, bookId }
     return { do: 'update', item, bookId }
   })
+}
+
+/**
+ * Finds books that came from a log when its columns were taken for something else, so their author is wrong.
+ * They have the same title, read by the same person on the very same days.
+ */
+function misreadBooks(books: ShelfBook[], sources: KnownSource[], readings: Reading[]): (i: ImportItem) => string | undefined {
+  const key = (title: string, reader: number, r: { startedOn?: string | null; finishedOn?: string | null }) =>
+    r.startedOn || r.finishedOn ? [titleKeys(title).full, reader, r.startedOn ?? '', r.finishedOn ?? ''].join('\n') : ''
+  const logged = new Set(sources.filter((s) => s.kind === 'log').map((s) => s.bookId))
+  const titles = new Map(books.filter((b) => !b.removed && logged.has(b.id)).map((b) => [b.id, b.title]))
+  const days = new Map(readings.flatMap((r) => (titles.has(r.bookId) ? [[key(titles.get(r.bookId)!, r.readerId, r), r.bookId]] : [])))
+  days.delete('')
+  return (i) => (i.kind === 'log' ? i.readers.map((r) => days.get(key(i.title, r, i))).find(Boolean) : undefined)
 }
 
 const RANK: Record<Status, number> = { want: 1, stopped: 2, reading: 2, read: 3 }

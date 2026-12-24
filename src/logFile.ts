@@ -1,3 +1,4 @@
+import { countryName } from '../shared/countries.ts'
 import { parseCsv } from '../shared/csv.ts'
 import { sayDay } from '../shared/dates.ts'
 import type { Mapping, RawSheet } from '../shared/log.ts'
@@ -37,7 +38,10 @@ export interface LinkedLog {
   fallback: Status
   mapping: Mapping
   skipSheets: string[]
+  /** Goes up when columns are read in a new way, so choices made the old way aren't used again. */
+  way?: number
 }
+export const WAY = 2
 type Picker = (o: object) => Promise<Handle[]>
 const picker = (globalThis as { showOpenFilePicker?: Picker }).showOpenFilePicker
 export const canLink = !!picker
@@ -97,6 +101,7 @@ export async function exportLibrary(lib: Library) {
     text('Genre', 18, (b) => b.genre),
     text('Pages', 8, (b) => b.pages),
     text('Year published', 10, (b) => b.year),
+    text("Author's country", 18, (b) => b.country && countryName(b.country)),
     // Kept as text: Excel would round the number and lose the end of it.
     text('ISBN', 16, (b) => b.isbn),
     text('Where', 24, (b) => [...new Set(b.sources.filter((s) => s.kind !== 'log').map((s) => SOURCE_WORDS[s.kind]))].join(', ')),

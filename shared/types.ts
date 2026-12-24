@@ -19,6 +19,8 @@ export interface Book {
   pages: number | null
   year: number | null
   genre: string | null
+  /** Where the author is from, as a two-letter code. */
+  country: string | null
   coverUrl: string | null
   spine: string | null
   addedBy: ReaderId | null
@@ -73,6 +75,7 @@ export interface FoundBook {
   pages?: number | null
   year?: number | null
   genre?: string | null
+  country?: string | null
   coverUrl?: string | null
 }
 

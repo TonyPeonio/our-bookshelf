@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseKindle } from '../../shared/kindle.ts'
 import { parseLibby } from '../../shared/libby.ts'
-import { FIELDS, guessMapping, logToItems, readLog, samples, type Field, type LogSheet, type Mapping } from '../../shared/log.ts'
+import { FIELDS, inOneList, logToItems, openLog, samples, titlesIn, type Field, type LogSheet, type Mapping } from '../../shared/log.ts'
 import type { Library, ReaderId, Status } from '../../shared/types.ts'
 import { Button, Choice, Panel, Tick } from '../bits.tsx'
 import { kindleBookmark } from '../kindleHelper.ts'
-import { canLink, linkedLog, linkLog, pickLog, readWorkbook, unlinkLog, type LinkedLog } from '../logFile.ts'
+import { canLink, linkedLog, linkLog, pickLog, readWorkbook, unlinkLog, WAY, type LinkedLog } from '../logFile.ts'
 import { libbyTimeline } from '../store.ts'
 import { Preview } from './Preview.tsx'
 
@@ -87,6 +87,7 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
   const [sheets, setSheets] = useState<LogSheet[] | null>(null)
   const [file, setFile] = useState<{ name: string; modified: number; handle: LinkedLog['handle'] } | null>(null)
   const [mapping, setMapping] = useState<Mapping>({})
+  const [guess, setGuess] = useState<Mapping>({})
   const [skipSheets, setSkipSheets] = useState<string[]>([])
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
   const [fallback, setFallback] = useState<'read' | 'want'>('read')
@@ -98,12 +99,12 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
   const open = useCallback(async (f: File, handle: LinkedLog['handle'], before: LinkedLog | null) => {
     setProblem('')
     try {
-      const found = (await readWorkbook(f)).map(readLog).filter((s) => s !== null)
+      const { lists: found, mapping: guess } = openLog(await readWorkbook(f), lib.readers.map((r) => r.name))
       if (!found.length) throw new Error('That spreadsheet is empty.')
-      const guess = guessMapping(found, lib.readers.map((r) => r.name))
       const headers = Object.keys(guess)
       // Same columns as last time? Then the choices made last time still stand.
-      const known = before && headers.every((h) => h in before.mapping)
+      const known = before?.way === WAY && headers.every((h) => h in before.mapping)
+      setGuess(guess)
       setSheets(found)
       setFile({ name: f.name, modified: f.lastModified, handle })
       setMapping(known ? Object.fromEntries(headers.map((h) => [h, before.mapping[h]])) : guess)
@@ -130,7 +131,7 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
       <Preview
         lib={lib} items={items} kind="log" onBack={() => setStep('columns')}
         onDone={() => {
-          void linkLog({ handle: file.handle, name: file.name, modified: file.modified, reader, fallback, mapping, skipSheets })
+          void linkLog({ handle: file.handle, name: file.name, modified: file.modified, reader, fallback, mapping, skipSheets, way: WAY })
           onDone()
         }}
       />
@@ -141,6 +142,38 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
     // A book you've both read makes two items, but it's one book.
     const found = new Set(items.map((i) => `${i.title}\n${i.authors}`)).size
     const hasTitle = Object.values(mapping).includes('title')
+    // Some logs have dozens of columns we have no use for. They stay out of the way.
+    const left = headers.filter((h) => !guess[h])
+    const folded = left.length > 6 && hasTitle
+    const columns = (list: string[]) => (
+      <table className="columns">
+        <thead><tr><th>Column</th><th>For example</th><th>Means</th></tr></thead>
+        <tbody>
+          {list.map((h) => (
+            <tr key={h}>
+              <th scope="row">{h}</th>
+              <td className="soft">{samples(used, h).slice(0, 2).join(' · ')}</td>
+              <td>
+                <select
+                  aria-label={`Meaning of ${h}`} value={mapping[h] ?? ''}
+                  onChange={(e) => {
+                    const field = e.target.value as Field | ''
+                    // Only one column of a list can be the title, and so on, so the old one lets go.
+                    const next = Object.fromEntries(Object.entries(mapping).map(([k, v]) => [k, v === field && inOneList(sheets, h, k) ? '' : v])) as Mapping
+                    setMapping({ ...next, [h]: field })
+                  }}
+                >
+                  <option value="">Leave out</option>
+                  {(Object.keys(FIELDS) as Field[]).map((f) => (
+                    <option key={f} value={f}>{f === 'reader1' || f === 'reader2' ? `Read by ${lib.readers[f === 'reader1' ? 0 : 1].name}` : FIELDS[f]}</option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
     return (
       <div className="columns-step">
         <p>Found {found} {found === 1 ? 'book' : 'books'} in {file?.name}. Check that each column means what we think it means.</p>
@@ -150,41 +183,21 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
         </div>
         {sheets.length > 1 && (
           <fieldset className="sheet-picks">
-            <legend>Tabs to use</legend>
+            <legend>Lists to use</legend>
             {sheets.map((s) => (
               <Tick key={s.name} checked={!skipSheets.includes(s.name)} onChange={(v) => setSkipSheets(v ? skipSheets.filter((n) => n !== s.name) : [...skipSheets, s.name])}>
-                {s.name} <span className="soft">({s.rows.length})</span>
+                {s.name} <span className="soft">({titlesIn(s, mapping)})</span>
               </Tick>
             ))}
           </fieldset>
         )}
-        <table className="columns">
-          <thead><tr><th>Column</th><th>For example</th><th>Means</th></tr></thead>
-          <tbody>
-            {headers.map((h) => (
-              <tr key={h}>
-                <th scope="row">{h}</th>
-                <td className="soft">{samples(used, h).slice(0, 2).join(' · ')}</td>
-                <td>
-                  <select
-                    aria-label={`Meaning of ${h}`} value={mapping[h] ?? ''}
-                    onChange={(e) => {
-                      const field = e.target.value as Field | ''
-                      // Only one column can be the title, and so on, so the old one lets go.
-                      const next = Object.fromEntries(Object.entries(mapping).map(([k, v]) => [k, v === field ? '' : v])) as Mapping
-                      setMapping({ ...next, [h]: field })
-                    }}
-                  >
-                    <option value="">Leave out</option>
-                    {(Object.keys(FIELDS) as Field[]).map((f) => (
-                      <option key={f} value={f}>{f === 'reader1' || f === 'reader2' ? `Read by ${lib.readers[f === 'reader1' ? 0 : 1].name}` : FIELDS[f]}</option>
-                    ))}
-                  </select>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {columns(folded ? headers.filter((h) => guess[h]) : headers)}
+        {folded && (
+          <details className="more-columns">
+            <summary>{left.length} more columns that we’d leave out</summary>
+            {columns(left)}
+          </details>
+        )}
         {!hasTitle && <Problem>Choose which column has the titles.</Problem>}
         <div className="row">
           <Button kind="main" disabled={!hasTitle || !items.length} onClick={() => setStep('preview')}>Next</Button>

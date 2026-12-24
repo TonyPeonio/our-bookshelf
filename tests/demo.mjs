@@ -6,6 +6,12 @@ import { act, pack } from '../src/home/file.ts'
 import { TestHome } from './home.ts'
 
 const books = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'demo-books.json'), 'utf8'))
+/** When each was first published, in the same order. */
+const YEARS = [
+  1937, 2020, 2018, 1815, 1817, 1813, 1965, 1969, 1968, 1971, 1972, 1911, 1972, 1908, 1986, 2011, 2019, 2022, 2020, 2021, 2011, 1992, 1989, 1987, 1988, 1990, 1871, 1847,
+  1938, 1939, 1934, 2020, 1935, 2023, 2014, 2022, 2005, 2021, 1989, 2013, 2020, 2015, 2014, 2017, 2018, 2018, 2007, 2010, 2014, 2006, 2014, 1989, 1984, 2015, 2022, 2019,
+  1908, 1868, 1844, 1818, 1897, 2021, 2014, 2022, 2016, 2020, 2005, 2021, 1999, 2015,
+]
 const STATUS = { r: 'read', w: 'want', g: 'reading', s: 'stopped' }
 
 const reading = (code, i) => {
@@ -19,7 +25,7 @@ const reading = (code, i) => {
 export const demoItems = (reader) =>
   books
     .map(([title, authors, pages, genre, isbn, a, b, series, seriesNo], i) => ({
-      kind: 'log', externalId: `demo-${reader}-${i}`, title, authors, pages, genre, isbn, series, seriesNo, readers: [reader], atHome: i % 3 !== 0,
+      kind: 'log', externalId: `demo-${reader}-${i}`, title, authors, pages, genre, isbn, year: YEARS[i], series, seriesNo, readers: [reader], atHome: i % 3 !== 0,
       ...reading(reader === 1 ? a : b, i + reader * 7),
     }))
     .filter((x) => reader === 1 || x.status)

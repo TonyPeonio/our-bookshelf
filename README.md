@@ -8,6 +8,8 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **Scan barcodes** with a phone camera, one book after another. Photos and typed ISBNs work too.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
+- **See where your books come from** on a map of the world, by the country of the author.
+- **Go back through them on a timeline,** by when you read them or by when they were written.
 - **Look things up without a signal.** The shelf stays on your phone, for when you're in a bookshop wondering if you already own it.
 - **Take it all with you.** Save everything as a spreadsheet from Settings.
 
@@ -34,7 +36,7 @@ The invite has the key inside, so share it only with each other, and keep a copy
 
 ### A book log
 
-Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. If the log has a column named after each of you, it keeps track of who read what. Goodreads and StoryGraph exports work as well.
+Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. If the log has a column named after each of you, it keeps track of who read what. Two lists side by side on one sheet, such as books read and books to read, are taken as two lists. Goodreads and StoryGraph exports work as well.
 
 In Chrome or Edge on a computer you can **connect to the file** instead. The shelf then notices when the file has changed and offers to bring in the new rows.
 
@@ -54,11 +56,19 @@ Amazon has no official way to connect. This uses a small bookmark that you click
 
 It relies on the way Amazon's own page works, so it could stop working if Amazon changes that page. Amazon doesn't offer or support this, so check that you are comfortable with its terms of use.
 
+## The map and the timeline
+
+Both are under the shelf's name.
+
+**The map** goes by the author's country. If your log has a column for it, that is what counts. Otherwise it is looked up in [Wikidata](https://www.wikidata.org) the first time you open the map: where the author was born, if they were also a citizen there, and otherwise the country they were a citizen of. If it's wrong, or if you see it differently, open the book and change it under **Edit details**. For a book with several authors, the first one counts.
+
+**The timeline** needs the day you finished a book, or the year it was first published. Books without one are listed at the bottom.
+
 ## Good to know
 
-- Book details and covers come from [Open Library](https://openlibrary.org).
+- Book details and covers come from [Open Library](https://openlibrary.org), and authors' countries from [Wikidata](https://www.wikidata.org). The shapes on the map are from [Natural Earth](https://www.naturalearthdata.com).
 - One shelf, for two people.
-- Your books are only ever with that small program and on your own devices. Open Library sees the titles and barcodes that are looked up.
+- Your books are only ever with that small program and on your own devices. Open Library sees the titles and barcodes that are looked up, and Wikidata the names of the authors.
 
 ## For developers
 
@@ -72,6 +82,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer, then `npm install`.
 | `npm run test:browser` | Whole journeys in Chrome or Edge: scanning, imports, two devices, offline |
 | `npm run deploy-books` | Puts the program that saves the books online |
 | `npm run art` | Redraws the pixel art |
+| `npm run map` | Redraws the map of the world |
 
 React and Vite. The program that saves the books is in `worker`, and everything in the page that talks to it is in `src/home`. A push to `main` runs every check and then publishes the site.
 

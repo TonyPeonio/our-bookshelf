@@ -11,7 +11,7 @@ const COVERS = 'https://covers.openlibrary.org https://archive.org https://*.arc
 /** What the finished page may load, and who it may talk to. */
 const RULES = [
   "default-src 'self'", `img-src 'self' data: blob: ${COVERS}`, "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
-  "worker-src 'self' blob:", `connect-src 'self' ${new URL(BOOKS).origin} https://openlibrary.org`, "base-uri 'none'", "form-action 'self'", "object-src 'none'",
+  "worker-src 'self' blob:", `connect-src 'self' ${new URL(BOOKS).origin} https://openlibrary.org https://query.wikidata.org`, "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ')
 const pageRules: Plugin = {
   name: 'page-rules',

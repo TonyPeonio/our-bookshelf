@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { COUNTRIES, countryName } from '../../shared/countries.ts'
 import { parseDay, sayDay } from '../../shared/dates.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
 import { SOURCE_WORDS, STATUS_WORDS, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
@@ -96,10 +97,12 @@ function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: 
   )
 }
 
+const byName = [...COUNTRIES].sort((a, b) => countryName(a).localeCompare(countryName(b)))
+
 function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
   const [f, setF] = useState({
     title: book.title, authors: book.authors, series: book.series ?? '', seriesNo: book.seriesNo ?? '', genre: book.genre ?? '',
-    pages: book.pages ? String(book.pages) : '', isbn: book.isbn ?? '', coverUrl: book.coverUrl ?? '',
+    pages: book.pages ? String(book.pages) : '', year: book.year ? String(book.year) : '', country: book.country ?? '', isbn: book.isbn ?? '', coverUrl: book.coverUrl ?? '',
   })
   const input = (key: keyof typeof f, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="field">
@@ -117,7 +120,7 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
         const coverUrl = f.coverUrl.trim() || null
         const ok = editBook(book.id, {
           title: f.title.trim(), authors: f.authors.trim(), series: f.series.trim() || null, seriesNo: f.seriesNo.trim() || null,
-          genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, isbn, coverUrl,
+          genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, year: parseInt(f.year, 10) || null, country: f.country || null, isbn, coverUrl,
           // A new cover gets to choose the spine colour again.
           ...(coverUrl !== book.coverUrl ? { spine: null } : {}),
         })
@@ -133,6 +136,16 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
       <div className="pair">
         {input('genre', 'Genre')}
         {input('pages', 'Pages', { inputMode: 'numeric' })}
+      </div>
+      <div className="pair">
+        <label className="field">
+          <span>Author’s country</span>
+          <select value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })}>
+            <option value="">Not known</option>
+            {byName.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
+          </select>
+        </label>
+        {input('year', 'First published', { inputMode: 'numeric' })}
       </div>
       {input('isbn', 'ISBN', { inputMode: 'numeric', 'aria-invalid': badIsbn })}
       {input('coverUrl', 'Cover picture link', { type: 'url', placeholder: 'https://covers.openlibrary.org/…' })}
@@ -180,6 +193,7 @@ export function BookPanel({ book, readers, me, onClose }: { book: BookView; read
                   {book.authors && <p className="book-author">{book.authors}</p>}
                   {book.series && <p className="soft">{book.series}{book.seriesNo && `, book ${book.seriesNo}`}</p>}
                   {facts && <p className="soft small">{facts}</p>}
+                  {book.country && <p className="soft small">Author from {countryName(book.country)}</p>}
                   {book.loved && <p className="loved-note">You both loved this one.</p>}
                 </div>
               </div>

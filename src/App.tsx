@@ -8,13 +8,15 @@ import { BookPanel } from './panels/BookPanel.tsx'
 import { ChooseMe, Connect, Welcome } from './panels/Doorway.tsx'
 import { ImportPanel, type ImportFrom } from './panels/ImportPanel.tsx'
 import { SettingsPanel } from './panels/SettingsPanel.tsx'
+import { Timeline } from './looking/Timeline.tsx'
+import { WorldMap } from './looking/WorldMap.tsx'
 import { applyMood, lightNow, seasonOf, type Light } from './season.ts'
 import { Bookcase } from './shelf/Bookcase.tsx'
 import { ARRANGE, arrangeBooks, filterBooks, SHOW, type Arrange, type Show } from './shelf/layout.ts'
 import { Nook } from './shelf/Nook.tsx'
 import { dropToast, toast, useStore, useViews } from './store.ts'
 
-type Open = { name: 'add'; tab: 'scan' | 'search' } | { name: 'import'; from: ImportFrom | null } | { name: 'settings' } | null
+type Open = { name: 'add'; tab: 'scan' | 'search' } | { name: 'import'; from: ImportFrom | null } | { name: 'settings' | 'map' | 'timeline' } | null
 
 export function App() {
   const phase = useStore((s) => s.phase)
@@ -103,6 +105,12 @@ function Home() {
             {now.toLocaleDateString('en', { weekday: 'short' })}. {now.getDate()} {season[0].toUpperCase() + season.slice(1)}
             <span className="count">{books.length} {books.length === 1 ? 'book' : 'books'}</span>
           </p>
+          {books.length > 0 && (
+            <nav className="ways" aria-label="Other ways to look">
+              <button type="button" onClick={() => setOpen({ name: 'map' })}><Icon name="map" size={16} /> Map</button>
+              <button type="button" onClick={() => setOpen({ name: 'timeline' })}><Icon name="glass" size={16} /> Timeline</button>
+            </nav>
+          )}
         </div>
         <nav className="actions" aria-label="Shelf">
           <Button kind="main" icon="scan" onClick={() => setOpen({ name: 'add', tab: 'scan' })}>Scan</Button>
@@ -182,6 +190,8 @@ function Home() {
         {filtered && shown > 0 && !offline && !trouble && <button type="button" className="link" onClick={clear}>Show every book</button>}
       </p>
 
+      {open?.name === 'map' && <WorldMap books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
+      {open?.name === 'timeline' && <Timeline books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
       {book && <BookPanel key={book.id} book={book} readers={lib.readers} me={lib.me} onClose={() => setBookId(null)} />}
       {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} />}
       {open?.name === 'import' && <ImportPanel lib={lib} start={open.from} onClose={() => setOpen(null)} />}

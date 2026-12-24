@@ -34,6 +34,7 @@ export type Change =
   | { do: 'add'; id: string; at: number; by: ReaderId | null; book: FoundBook; home: boolean; readBy: ReaderId[] }
   | { do: 'edit'; id: string; edit: Partial<Book> }
   | { do: 'found'; id: string; at: number; more: FoundBook | null }
+  | { do: 'countries'; of: Record<string, string> }
   | { do: 'remove'; id: string; at: number }
   | { do: 'putBack'; id: string }
   | { do: 'home'; id: string; home: boolean }
@@ -54,7 +55,7 @@ export type Outcome<C extends Change> = C extends { do: 'add' }
     : undefined
 
 const BLANK_BOOK = {
-  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, coverUrl: null, spine: null,
+  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null,
   addedBy: null, addedAt: 0, lookedUpAt: null, importId: null, removedAt: null,
 }
 const BLANK_READING = { startedOn: null, finishedOn: null, rating: null, note: null }
@@ -86,11 +87,11 @@ export function unpack(text: string): ShelfFile {
 
 /* ---------- Making changes ---------- */
 
-const EDITABLE = ['title', 'authors', 'series', 'seriesNo', 'isbn', 'pages', 'year', 'genre', 'coverUrl', 'spine'] as const
+const EDITABLE = ['title', 'authors', 'series', 'seriesNo', 'isbn', 'pages', 'year', 'genre', 'country', 'coverUrl', 'spine'] as const
 
 const newBook = (id: string, b: FoundBook, more: Pick<StoredBook, 'addedAt' | 'addedBy' | 'importId'>): StoredBook => ({
   ...BLANK_BOOK, ...more, id, title: b.title.trim(), authors: b.authors?.trim() ?? '', series: b.series || null, seriesNo: b.seriesNo || null,
-  isbn: b.isbn ? toIsbn13(b.isbn) : null, pages: b.pages || null, year: b.year || null, genre: b.genre || null, coverUrl: safeCoverUrl(b.coverUrl),
+  isbn: b.isbn ? toIsbn13(b.isbn) : null, pages: b.pages || null, year: b.year || null, genre: b.genre || null, country: b.country || null, coverUrl: safeCoverUrl(b.coverUrl),
 })
 
 /** Fills in only what isn't known yet. */
@@ -98,8 +99,15 @@ const fillIn = (b: StoredBook, more: FoundBook): StoredBook => ({
   ...b,
   authors: b.authors || more.authors || '', series: b.series ?? (more.series || null), seriesNo: b.seriesNo ?? (more.seriesNo || null),
   isbn: b.isbn ?? (more.isbn || null), pages: b.pages ?? (more.pages || null), year: b.year ?? (more.year || null),
-  genre: b.genre ?? (more.genre || null), coverUrl: b.coverUrl ?? safeCoverUrl(more.coverUrl),
+  genre: b.genre ?? (more.genre || null), country: b.country ?? (more.country || null), coverUrl: b.coverUrl ?? safeCoverUrl(more.coverUrl),
 })
+
+/** A log is kept by hand, so where it says an author is from beats what was looked up. */
+const fromImport = (b: StoredBook, item: ImportItem): StoredBook => ({ ...fillIn(b, item), ...(item.kind === 'log' && item.country ? { country: item.country } : {}) })
+
+/** Puts right a book that had the wrong author. Its cover was looked up by that name, so it is looked up again. */
+const putRight = (b: StoredBook, item: ImportItem): StoredBook =>
+  fromImport({ ...b, authors: item.authors, series: null, seriesNo: null, isbn: null, coverUrl: null, spine: null, lookedUpAt: null }, item)
 
 const homeSource = (id: string): Source => ({ ...BLANK_SOURCE, kind: 'home', externalId: id, bookId: id })
 const forMatching = (books: StoredBook[]) => books.map(({ id, title, authors, isbn, removedAt }) => ({ id, title, authors, isbn, removed: !!removedAt }))
@@ -136,6 +144,8 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
     }
     case 'found':
       return swap(c.id, (b) => ({ ...(c.more ? fillIn(b, c.more) : b), lookedUpAt: c.at }))
+    case 'countries':
+      return [{ ...f, books: f.books.map((b) => (!b.country && c.of[b.id] ? { ...b, country: c.of[b.id] } : b)) }]
     case 'remove':
       return swap(c.id, (b) => ({ ...b, removedAt: c.at }))
     case 'putBack':
@@ -164,7 +174,7 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
 }
 
 function addOne(f: ShelfFile, c: Extract<Change, { do: 'add' }>): [ShelfFile, { id: string; already: boolean }] {
-  const [step] = planImport(forMatching(f.books), [], [{ ...c.book, kind: 'log', externalId: '', readers: [] }], () => c.id)
+  const [step] = planImport(forMatching(f.books), [], [{ ...c.book, kind: 'log', externalId: '', readers: [] }], [], () => c.id)
   const id = step.bookId
   const books =
     step.do === 'add'
@@ -183,21 +193,26 @@ function addOne(f: ShelfFile, c: Extract<Change, { do: 'add' }>): [ShelfFile, { 
 
 function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile, Counts] {
   let n = 0
-  const steps = planImport(forMatching(f.books), f.sources, c.items, () => `${c.id}-${n++}`)
+  const steps = planImport(forMatching(f.books), f.sources, c.items, f.readings, () => `${c.id}-${n++}`)
   const books = new Map(f.books.map((b) => [b.id, b]))
   const readings = new Map(f.readings.map((r) => [r.bookId + r.readerId, r]))
   const sources = new Map(f.sources.map((s) => [s.kind + '\n' + s.externalId, s]))
   const count: Counts = { add: 0, update: 0, same: 0, leave: 0 }
   const counted = new Set<string>()
 
-  steps.forEach(({ do: what, item, bookId }, row) => {
+  steps.forEach(({ do: what, item, bookId, misread }, row) => {
     // A book can have a row for each reader. Count it once.
     if (!counted.has(bookId)) count[what]++
     counted.add(bookId)
     if (what === 'same' || what === 'leave') return
     // Earlier rows get later times, so a list keeps its own order when sorted by newest.
     if (what === 'add') books.set(bookId, newBook(bookId, item, { addedAt: c.at - row, addedBy: c.by, importId: c.id }))
-    else books.set(bookId, fillIn(books.get(bookId)!, item))
+    else books.set(bookId, (misread === bookId ? putRight : fromImport)(books.get(bookId)!, item))
+    if (misread) {
+      // The row it was read from before goes by another name now.
+      for (const [key, s] of sources) if (s.kind === 'log' && s.bookId === misread) sources.delete(key)
+      if (misread !== bookId) books.set(misread, { ...books.get(misread)!, removedAt: c.at })
+    }
     sources.set(item.kind + '\n' + item.externalId, {
       kind: item.kind, externalId: item.externalId, bookId, url: item.url ?? null, format: item.format ?? null,
       current: item.current ?? true, dueOn: item.dueOn ?? null, seen: fingerprint(item),

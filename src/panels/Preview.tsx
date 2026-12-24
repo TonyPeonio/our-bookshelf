@@ -28,7 +28,7 @@ export function Preview({
     () => items.map((i) => (rowKey(i) in status ? { ...i, status: status[rowKey(i)] || null, finishedOn: status[rowKey(i)] === 'read' ? i.finishedOn : null } : i)),
     [items, status],
   )
-  const steps = useMemo(() => planImport(lib.books, lib.sources, ready), [lib, ready])
+  const steps = useMemo(() => planImport(lib.books, lib.sources, ready, lib.readings), [lib, ready])
   const news = steps.filter((s) => s.do !== 'same')
   const chosen = news.filter((s) => !skip.has(rowKey(s.item)))
   // A log with a column for each of you gives two rows for one book, so count books.

@@ -1,3 +1,4 @@
+import { countryName } from '../../shared/countries.ts'
 import { hash, surname } from '../../shared/match.ts'
 import type { ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
@@ -37,7 +38,7 @@ export function filterBooks(books: BookView[], f: Filter): BookView[] {
   const words = fold(f.text).split(/\s+/).filter(Boolean)
   return books.filter((b) => {
     if (words.length) {
-      const text = fold(`${b.title} ${b.authors} ${b.series ?? ''} ${b.genre ?? ''} ${b.isbn ?? ''}`)
+      const text = fold(`${b.title} ${b.authors} ${b.series ?? ''} ${b.genre ?? ''} ${b.country ? countryName(b.country) : ''} ${b.isbn ?? ''}`)
       if (!words.every((w) => text.includes(w))) return false
     }
     if (!f.who.every((r) => b.by[r]?.status === 'read')) return false

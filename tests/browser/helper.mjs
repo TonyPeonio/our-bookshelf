@@ -58,8 +58,8 @@ function openLibrary(url, known) {
   return { docs: q.startsWith('isbn:') ? [] : Object.values(known).map((b) => ({ title: b.title, author_name: [b.authors], number_of_pages_median: b.pages })) }
 }
 
-/** A phone or a laptop. With `me` it is already in, as that reader. */
-export async function openDevice(browser, shelf, { me, storage = {}, known = {}, ...options } = {}) {
+/** A phone or a laptop. With `me` it is already in, as that reader. `from` is where Wikidata says authors are from. */
+export async function openDevice(browser, shelf, { me, storage = {}, known = {}, from = {}, ...options } = {}) {
   const localStorage = Object.entries({ ...(me ? { 'shelf-key': shelf.key, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
   const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: shelf.site, localStorage }] } })
   await context.route(BOOKS + '/**', async (route) => {
@@ -72,6 +72,14 @@ export async function openDevice(browser, shelf, { me, storage = {}, known = {},
   const elsewhere = { 'access-control-allow-origin': '*' }
   await context.route('https://openlibrary.org/**', (r) =>
     context.offline ? r.abort('internetdisconnected') : r.fulfill({ json: openLibrary(new URL(r.request().url()), known), headers: elsewhere }))
+  await context.route('https://query.wikidata.org/**', async (r) => {
+    if (context.offline) return r.abort('internetdisconnected')
+    const asked = new URLSearchParams(r.request().postData()).get('query')
+    ;(context.asked ??= []).push(asked)
+    const bindings = Object.entries(from).filter(([name]) => asked.includes(`"${name}"@en`)).map(([name, code], i) =>
+      ({ name: { value: name }, who: { value: 'Q' + i }, known: { value: '9' }, writes: { value: '1' }, citizen: { value: code }, born: { value: '' } }))
+    return r.fulfill({ json: { results: { bindings } }, headers: elsewhere })
+  })
   await context.route('https://covers.openlibrary.org/**', (r) => r.fulfill({ status: 404, headers: elsewhere }))
   context.goOffline = async (off) => {
     context.offline = off

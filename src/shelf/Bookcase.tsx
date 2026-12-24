@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { hash, surname } from '../../shared/match.ts'
-import { STATUS_WORDS, type Reader } from '../../shared/types.ts'
-import { art, Charm, Hearts, ribbonStyle } from '../bits.tsx'
+import type { Reader } from '../../shared/types.ts'
+import { art, ribbonStyle } from '../bits.tsx'
 import type { BookView } from '../store.ts'
 import { fitTitle, ORNAMENTS, packShelves, type Group, type Placed, type Shelf } from './layout.ts'
 import { clothFor, CLOTHS } from './palette.ts'
+import { BookPeek, Peek, usePeek } from './Peek.tsx'
 
 const FACES = [
   { family: "'Averia Serif Libre'", wide: 0.56, weight: 700 },
@@ -29,7 +30,7 @@ export function describe(book: BookView, readers: Reader[]): string {
 
 const Spine = memo(function Spine({
   at, readers, active, fresh, onOpen, onPeek,
-}: { at: Placed; readers: Reader[]; active: boolean; fresh: boolean; onOpen: (id: string) => void; onPeek: (at: Placed | null, el?: HTMLElement) => void }) {
+}: { at: Placed; readers: Reader[]; active: boolean; fresh: boolean; onOpen: (id: string) => void; onPeek: (book: BookView | null, el?: Element) => void }) {
   const { book, w, h } = at
   const n = hash(book.title)
   const face = FACES[n % FACES.length]
@@ -46,9 +47,9 @@ const Spine = memo(function Spine({
       tabIndex={active ? 0 : -1}
       aria-label={describe(book, readers)}
       onClick={() => onOpen(book.id)}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && onPeek(at, e.currentTarget)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && onPeek(book, e.currentTarget)}
       onPointerLeave={() => onPeek(null)}
-      onFocus={(e) => e.currentTarget.matches(':focus-visible') && onPeek(at, e.currentTarget)}
+      onFocus={(e) => e.currentTarget.matches(':focus-visible') && onPeek(book, e.currentTarget)}
       onBlur={() => onPeek(null)}
     >
       <span className="spine-body">
@@ -76,7 +77,7 @@ const ShelfRow = memo(function ShelfRow({
   activeId: string | null
   freshId: string | null
   onOpen: (id: string) => void
-  onPeek: (at: Placed | null, el?: HTMLElement) => void
+  onPeek: (book: BookView | null, el?: Element) => void
   children?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -113,38 +114,6 @@ const ShelfRow = memo(function ShelfRow({
   )
 })
 
-/** The small card that appears beside a book when you point at it. */
-function Peek({ at, el, readers }: { at: Placed; el: HTMLElement; readers: Reader[] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
-  useLayoutEffect(() => {
-    const b = el.getBoundingClientRect()
-    const me = ref.current!.getBoundingClientRect()
-    const left = Math.min(Math.max(8, b.left + b.width / 2 - me.width / 2), innerWidth - me.width - 8)
-    const top = b.top - me.height - 18
-    setPos({ left, top: top > 8 ? top : b.bottom + 26 })
-  }, [el, at])
-  const { book } = at
-  return (
-    <div ref={ref} className="peek" style={pos ?? { visibility: 'hidden' }} aria-hidden="true">
-      <strong>{book.title}</strong>
-      {book.authors && <span>{book.authors}</span>}
-      {book.series && <span className="soft">{book.series}{book.seriesNo ? `, book ${book.seriesNo}` : ''}</span>}
-      {readers.map((r) => {
-        const mine = book.by[r.id]
-        if (!mine) return null
-        return (
-          <span key={r.id} className="peek-reader">
-            <Charm name={r.charm} size={12} />
-            {r.name}: {STATUS_WORDS[mine.status].toLowerCase()}
-            {mine.rating && <Hearts value={mine.rating} size={9} />}
-          </span>
-        )
-      })}
-    </div>
-  )
-}
-
 export function Bookcase({
   groups, readers, openId, freshId, onOpen, nook, empty,
 }: { groups: Group[]; readers: Reader[]; openId: string | null; freshId: string | null; onOpen: (id: string) => void; nook: ReactNode; empty: ReactNode }) {
@@ -174,18 +143,7 @@ export function Bookcase({
     el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [freshId, shelves])
 
-  const [peek, setPeek] = useState<{ at: Placed; el: HTMLElement } | null>(null)
-  const wait = useRef(0)
-  const onPeek = useCallback((at: Placed | null, el?: HTMLElement) => {
-    clearTimeout(wait.current)
-    if (at && el) wait.current = window.setTimeout(() => setPeek({ at, el }), 160)
-    else setPeek(null)
-  }, [])
-  useEffect(() => {
-    const hide = () => setPeek(null)
-    addEventListener('scroll', hide, { passive: true })
-    return () => removeEventListener('scroll', hide)
-  }, [])
+  const [peek, onPeek] = usePeek<BookView>()
   const open = useCallback(
     (id: string) => {
       setActive(id)
@@ -230,7 +188,7 @@ export function Bookcase({
         </section>
       </div>
       <div className="plinth" />
-      {peek && !openId && <Peek at={peek.at} el={peek.el} readers={readers} />}
+      {peek && !openId && <Peek box={peek.box}><BookPeek book={peek.of} readers={readers} /></Peek>}
     </div>
   )
 }

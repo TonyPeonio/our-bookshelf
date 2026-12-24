@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:browser": "vite build && node --test \"tests/browser/*.browser.mjs\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.tests.json",
-    "art": "node scripts/make-art.mjs"
+    "art": "node scripts/make-art.mjs",
+    "map": "node scripts/make-map.mjs"
   },
   "dependencies": {
     "@fontsource/alegreya-sc": "^5.3.1",
@@ -41,6 +42,7 @@
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "world-atlas": "^2.0.2"
   }
 }

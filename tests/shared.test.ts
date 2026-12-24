@@ -5,7 +5,7 @@ import { pickGenre } from '../shared/genre.ts'
 import { toIsbn13 } from '../shared/isbn.ts'
 import { kindleAuthors, parseKindle } from '../shared/kindle.ts'
 import { parseLibby } from '../shared/libby.ts'
-import { guessMapping, logToItems, readLog, readStatus, type Cell, type LogSheet } from '../shared/log.ts'
+import { guessMapping, logToItems, readLogs, readStatus, type Cell, type LogSheet } from '../shared/log.ts'
 import { authorKey, ShelfIndex, splitSeries, surname } from '../shared/match.ts'
 import { mergeReading, planImport, fingerprint } from '../shared/plan.ts'
 import type { ImportItem, Reader } from '../shared/types.ts'
@@ -93,7 +93,7 @@ describe('dates', () => {
 })
 
 describe('book log', () => {
-  const load = (name: string, rows: Cell[][]) => readLog({ name, rows }) as LogSheet
+  const load = (name: string, rows: Cell[][]) => readLogs({ name, rows })[0]
   const convert = (sheets: LogSheet[], fallback: 'read' | 'want' = 'read') =>
     logToItems(sheets, guessMapping(sheets), { readers, reader: 1, fallback })
 
@@ -248,7 +248,7 @@ describe('planning an import', () => {
   ]
   it('adds, updates, skips and respects removals', () => {
     const known = [{ kind: 'log', externalId: 'Emma', bookId: 'emma', seen: fingerprint(item('Emma')) }]
-    const steps = planImport(shelf, known, [item('Emma'), item('Emma', { rating: 9 }), item('Persuasion'), item('Lady Susan'), item('Lady Susan', { externalId: 'again' })])
+    const steps = planImport(shelf, known, [item('Emma'), item('Emma', { rating: 9 }), item('Persuasion'), item('Lady Susan'), item('Lady Susan', { externalId: 'again' })], [])
     expect(steps.map((s) => s.do)).toEqual(['same', 'update', 'leave', 'add', 'update'])
     expect(steps[3].bookId).toBe(steps[4].bookId)
   })

@@ -1,6 +1,7 @@
+import { countryCode } from './countries.ts'
 import { dayComesFirst, parseDay } from './dates.ts'
 import { toIsbn13 } from './isbn.ts'
-import { authorKey, hash, splitSeries, titleKeys } from './match.ts'
+import { authorKey, hash, ShelfIndex, splitSeries, titleKeys } from './match.ts'
 import type { ImportItem, Reader, ReaderId, Status } from './types.ts'
 
 export type Cell = string | number | boolean | Date | null | undefined
@@ -35,6 +36,7 @@ export const FIELDS = {
   pages: 'Pages',
   isbn: 'ISBN',
   year: 'Year published',
+  country: "Author's country",
   format: 'Format',
   where: 'Where it came from',
   owned: 'Do we own it',
@@ -44,9 +46,10 @@ export type Mapping = Record<string, Field | ''>
 
 // Checked in order, so "Date Read" is a date before "Read" is a yes or no.
 const HEADER_WORDS: [Field | '', RegExp][] = [
-  ['', /average|avg|count|date added|owned copies|position|times read|pages read|current page|cover|link|url|\bid\b/],
+  ['', /average|avg|\bcount\b|date added|owned copies|position|times read|pages read|current page|cover|link|url|\bid\b|setting|set in/],
   ['isbn', /\bisbn/],
   ['dnf', /\bdnf\b|did ?(n t|nt|not) finish|abandon|gave up/],
+  ['country', /countr|nationalit/],
   ['authorFirst', /author.*\bfirst\b|^first name$/],
   ['authorLast', /author.*\blast\b|^last name$|^surname$/],
   ['', /additional author|author l ?f/],
@@ -61,11 +64,12 @@ const HEADER_WORDS: [Field | '', RegExp][] = [
   ['rating', /rating|\bstars?\b|score|hearts|out of (5|10)/],
   ['reader', /^(reader|who|who read( it)?|read by|person|whose)$/],
   ['owned', /\bown(ed)?\b/],
-  ['status', /status|shelf|shelves|^read( it)?$|^done$/],
+  // Somewhere among the feelings there is often a "DNF".
+  ['status', /status|shelf|shelves|^read( it)?$|^done$|^feelings?$/],
   ['genre', /genre|category|categories/],
   ['pages', /\bpages?\b|length/],
   ['format', /format|medium|binding|edition|^type$/],
-  ['where', /source|where|location|platform|borrowed|library|^from$/],
+  ['where', /source|where|location|platform|borrowed|library|^from$|acqui/],
   ['note', /note|review|comment|thought|opinion|summary/],
 ]
 
@@ -78,10 +82,36 @@ function guessField(header: string): Field | '' | null {
   return HEADER_WORDS.find(([, re]) => re.test(key))?.[0] ?? null
 }
 
-/** Finds the heading row, which is often below a title or a blank line. */
-export function readLog(raw: RawSheet): LogSheet | null {
-  const rows = raw.rows.filter((r) => r.some((c) => word(c) || c instanceof Date))
-  if (!rows.length) return null
+const filled = (c: Cell) => c instanceof Date || !!word(c)
+/** Columns of ticks are often filled in all the way down, far below the last book. */
+const saysSomething = (r: Cell[]) => r.some((c) => typeof c !== 'boolean' && filled(c))
+const NAME = /^(full )?names?$/
+
+/**
+ * Where each list in a sheet starts. Some people keep a second list, such as what to read next, to the right of the first.
+ * It gives itself away by having titles and authors of its own, after a gap or below a heading of its own.
+ */
+function listStarts(heads: string[], above: string[]): number[] {
+  const fields = heads.map((h) => guessField(h))
+  const isTitle = (i: number) => fields[i] === 'title' && !NAME.test(headerKey(heads[i]))
+  const starts = [0]
+  let last = heads.findIndex((_, i) => isTitle(i))
+  if (last < 0) return starts
+  for (let i = last + 2; i < heads.length; i++) {
+    if (!isTitle(i) || ![1, 2, 3].some((d) => fields[i + d]?.startsWith('author'))) continue
+    let start = i
+    while (start > last + 1 && heads[start - 1] && !above[start]) start--
+    if (start <= last + 1) continue
+    starts.push(start)
+    last = i
+  }
+  return starts
+}
+
+/** Finds the lists in a sheet, and the headings of each, which are often below a title or a blank line. */
+export function readLogs(raw: RawSheet): LogSheet[] {
+  const rows = raw.rows.filter(saysSomething)
+  if (!rows.length) return []
   let best = 0
   let bestScore = 0
   rows.slice(0, 15).forEach((r, i) => {
@@ -90,22 +120,44 @@ export function readLog(raw: RawSheet): LogSheet | null {
     if (score > bestScore) [best, bestScore] = [i, score]
   })
   const width = Math.max(...rows.map((r) => r.length))
-  const used = new Map<string, number>()
-  const headers = Array.from({ length: width }, (_, i) => {
-    const base = (bestScore >= 2 && word(rows[best][i])) || `Column ${i + 1}`
-    const n = (used.get(base) ?? 0) + 1
-    used.set(base, n)
-    return n > 1 ? `${base} (${n})` : base
-  })
+  const columns = Array.from({ length: width }, (_, i) => i)
+  const headed = bestScore >= 2
+  const heads = columns.map((i) => (headed ? word(rows[best][i]) : ''))
+  const above = columns.map((i) => (headed && best > 0 ? word(rows[best - 1][i]) : ''))
   let body = rows.slice(best + 1)
-  if (bestScore < 2) {
+  if (!headed) {
     // No headings. A lone line above a list with several columns is only the list's name.
-    const filled = (r: Cell[]) => r.filter((c) => word(c) || c instanceof Date).length
-    const start = rows.findIndex((r) => filled(r) > 1)
+    const start = rows.findIndex((r) => r.filter(filled).length > 1)
     body = rows.slice(start > 0 && start < 4 ? start : 0)
   }
-  return body.length ? { name: raw.name, headers, rows: body } : null
+  const starts = listStarts(heads, above)
+  const names = new Set<string>()
+  return starts.flatMap((from, n) => {
+    const to = starts[n + 1] ?? width
+    const used = new Map<string, number>()
+    const headers = columns.slice(from, to).map((i) => {
+      const base = heads[i] || `Column ${i + 1}`
+      const times = (used.get(base) ?? 0) + 1
+      used.set(base, times)
+      return times > 1 ? `${base} (${times})` : base
+    })
+    // Its name is above it, or above the gap before it.
+    const label = n ? above.slice(heads[from - 1] ? from : from - 1, from + 4).find(Boolean) : raw.name
+    const name = label && !names.has(label) ? label : `${raw.name} (${n + 1})`
+    names.add(name)
+    const own = body.map((r) => r.slice(from, to)).filter(saysSomething)
+    return own.length ? [{ name, headers, rows: own }] : []
+  })
 }
+
+/** How many titles a list has. */
+export const titlesIn = (s: LogSheet, mapping: Mapping): number => {
+  const at = s.headers.findIndex((h) => mapping[h] === 'title')
+  return at < 0 ? 0 : s.rows.filter((r) => filled(r[at])).length
+}
+
+/** Two headings in the same list can't both be the title. In different lists they can. */
+export const inOneList = (sheets: LogSheet[], a: string, b: string): boolean => sheets.some((s) => s.headers.includes(a) && s.headers.includes(b))
 
 const column = (sheets: LogSheet[], header: string): Cell[] =>
   sheets.flatMap((s) => {
@@ -120,6 +172,7 @@ export function samples(sheets: LogSheet[], header: string): string[] {
 
 /** "Jane Austen" or "J.R.R. Tolkien", but not "The Way of Kings". */
 const likeName = (s: string) => /^(?!(?:the|a|an)\s)\p{Lu}[\p{L}.'’-]*(?:\s+[\p{L}.'’-]+){1,4}$/iu.test(s) && !/\b(and|of|in|on|to|for)\b/i.test(s)
+const WISHES = /tbr|want|wish|to.?(be.?)?read|unread|up next/i
 const mostly = <T,>(list: T[], is: (t: T) => boolean) => list.length > 0 && list.filter(is).length / list.length >= 0.6
 const NO = /^(no?|false|0|-+|n\/a|none|✗|✘|❌)$/i
 const YES_NO = /^(y(es)?|no?|true|false|x|0|1|-+|✓|✔|✅|☑|✗|✘|❌)$/i
@@ -158,14 +211,27 @@ export function guessMapping(sheets: LogSheet[], names: string[] = []): Mapping 
     const numbers = column(sheets, h).map((c) => Number(word(c) || NaN)).filter((n) => !Number.isNaN(n))
     if (numbers.length > 2 && numbers.every((n, i) => i === 0 || n === numbers[i - 1] + 1)) map[h] = ''
   }
+  for (const h of headers) {
+    const said = column(sheets, h).map(word).filter(Boolean)
+    const others = headers.filter((o) => o !== h && inOneList(sheets, h, o))
+    // "Name", next to a column of titles, is the author's.
+    if (map[h] === 'title' && NAME.test(headerKey(h)) && mostly(said, likeName) && others.some((o) => map[o] === 'title') && !others.some((o) => map[o]?.startsWith('author'))) {
+      map[h] = 'author'
+    }
+    // "Series" can hold the number, with the name of the series in the next column.
+    if (map[h] === 'series' && mostly(said, (s) => /^#?\d+(\.\d+)?$/.test(s) || NO.test(s)) && said.some((s) => /\d/.test(s))) map[h] = 'seriesNo'
+    // Ticks without a heading, in a list of books to read, are for the ones that have been read since.
+    const lists = sheets.filter((s) => s.headers.includes(h) && s.headers.some((o) => map[o] === 'title'))
+    const ticks = /^Column \d+$/.test(h) ? column(lists, h).filter(filled) : []
+    if (ticks.length && ticks.every((c) => typeof c === 'boolean') && lists.every((s) => WISHES.test(s.name) && !s.headers.some((o) => map[o] === 'status'))) map[h] = 'status'
+  }
   // Two columns can't both be the title. The first one keeps the job, and ISBN-13 beats ISBN-10.
   const taken = new Set<string>()
   const order = [...headers].sort((a, b) => Number(/isbn\D*13/i.test(b)) - Number(/isbn\D*13/i.test(a)))
-  for (const h of order) {
-    if (!map[h]) continue
-    if (taken.has(map[h])) map[h] = ''
-    else taken.add(map[h])
-  }
+  order.forEach((h, i) => {
+    if (map[h] && order.slice(0, i).some((o) => map[o] === map[h] && inOneList(sheets, h, o))) map[h] = ''
+    if (map[h]) taken.add(map[h])
+  })
   if (!taken.has('title')) {
     // No heading says "title", so take the column with the longest, least repeated text.
     const score = (h: string) => {
@@ -193,6 +259,15 @@ export function guessMapping(sheets: LogSheet[], names: string[] = []): Mapping 
     }
   }
   return map
+}
+
+/** Everything in a spreadsheet that looks like a list of books, and what its columns seem to mean. */
+export function openLog(raw: RawSheet[], names: string[] = []): { lists: LogSheet[]; mapping: Mapping } {
+  const all = raw.flatMap(readLogs)
+  const first = guessMapping(all, names)
+  // A tab without a single title is for sums and charts.
+  const lists = all.filter((s) => titlesIn(s, first))
+  return lists.length ? { lists, mapping: guessMapping(lists, names) } : { lists: all, mapping: first }
 }
 
 export function readStatus(raw: Cell): Status | null {
@@ -236,7 +311,13 @@ const isJoined = (s: string) => {
   return !!m && (likeName(m[2]) || /^\p{Lu}[\p{L}.]+$/u.test(m[2]))
 }
 
-const flipName = (s: string) => s.replace(/^([^,]+),\s*([^,]+)$/, '$2 $1')
+/** "Austen, Jane" is Jane Austen, but "Neil Gaiman, Terry Pratchett" is two people. */
+const flipName = (s: string) => {
+  const names = s.replace(/[\s,&]+(and )?(more|others|et al\.?)$/i, '')
+  const m = names.match(/^([^,]+),\s*([^,]+)$/)
+  const two = m && /^(?!(?:le|la|de|du|di|da|del|van|von|der|den|st|al|el)\b)\S+\s+\S/i.test(m[1]) && /\S\s+\S/.test(m[2])
+  return m && !two ? `${m[2]} ${m[1]}` : names
+}
 
 export interface LogOptions {
   readers: Reader[]
@@ -247,25 +328,22 @@ export interface LogOptions {
 }
 
 export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOptions): ImportItem[] {
-  const headerFor = (f: Field) => Object.keys(mapping).find((h) => mapping[h] === f)
-  const fieldCells = (f: Field) => {
-    const h = headerFor(f)
-    return h ? column(sheets, h) : []
-  }
+  const headersFor = (f: Field) => Object.keys(mapping).filter((h) => mapping[h] === f)
+  const fieldCells = (f: Field) => headersFor(f).flatMap((h) => column(sheets, h))
   const top = Math.max(0, ...fieldCells('rating').map((c) => ratingNumber(c)?.value ?? 0))
   const scale = top <= 5 ? 5 : top <= 10 ? 10 : 100
   const dayFirst = dayComesFirst([...fieldCells('finished'), ...fieldCells('started')])
   const items = new Map<string, ImportItem>()
   const each = (['reader1', 'reader2'] as const).map((f) => fieldCells(f))
   const mostOf = each.map((cells) => Math.max(0, ...cells.map((c) => (c instanceof Date ? 0 : (ratingNumber(c)?.value ?? 0))).filter((n) => n <= 10)))
-  const joined = !headerFor('author') && !headerFor('authorLast') && mostly(fieldCells('title').map(word).filter(Boolean), isJoined)
+  const joined = !headersFor('author').length && !headersFor('authorLast').length && mostly(fieldCells('title').map(word).filter(Boolean), isJoined)
 
   for (const sheet of sheets) {
     const at = Object.fromEntries(
       (Object.keys(FIELDS) as Field[]).map((f) => [f, sheet.headers.findIndex((h) => mapping[h] === f)]),
     ) as Record<Field, number>
     const yearHint = Number(sheet.name.match(/\b(19|20)\d{2}\b/)?.[0]) || undefined
-    const sheetStatus = /tbr|want|wish|to.?(be.?)?read|unread/i.test(sheet.name)
+    const sheetStatus = WISHES.test(sheet.name)
       ? 'want'
       : /dnf|did not finish/i.test(sheet.name)
         ? 'stopped'
@@ -305,6 +383,10 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
       const readers: ReaderId[] = /both|all|us\b|together/.test(who) ? [1, 2] : mentioned.length ? mentioned : [opts.reader]
 
       const where = word(get('where'))
+      const format = word(get('format'))
+      const onShelf = !/audio|e-?book|kindle|digital/i.test(format)
+      const series = word(get('series'))
+      const seriesNo = word(get('seriesNo')).replace(/^#/, '')
       const owned = word(get('owned')).toLowerCase()
       const pages = parseInt(word(get('pages')).replace(/[, ]/g, ''), 10)
       const year = Number(parseDay(get('year'))?.slice(0, 4))
@@ -315,20 +397,21 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
         externalId: idFor(readers),
         title: named.title.slice(0, 400),
         authors,
-        series: word(get('series')).slice(0, 200) || named.series,
-        seriesNo: word(get('seriesNo')).replace(/^#/, '').slice(0, 20) || named.seriesNo,
+        series: (NO.test(series) ? '' : series.slice(0, 200)) || named.series,
+        seriesNo: (NO.test(seriesNo) && seriesNo !== '0' ? '' : seriesNo.slice(0, 20)) || named.seriesNo,
         isbn: toIsbn13(get('isbn')),
         pages: pages > 0 && pages < 20000 ? pages : null,
         year: year || null,
         genre: word(get('genre')).slice(0, 60) || null,
-        format: (where || word(get('format'))).slice(0, 60) || null,
+        country: countryCode(word(get('country'))),
+        format: [format, where].filter(Boolean).join(', ').slice(0, 60) || null,
         readers,
         status,
         startedOn,
         finishedOn: finishedOn ?? (status === 'read' && yearHint ? String(yearHint) : null),
         rating,
         note: word(get('note')).slice(0, 4000) || null,
-        atHome: /^(y|yes|true|x|1|✓|✔|own(ed)?)/.test(owned) || /\b(own(ed)?|bought|home|our shelf|my shelf|gift)\b/i.test(where),
+        atHome: /^(y|yes|true|x|1|✓|✔|own(ed)?)/.test(owned) || (onShelf && /\b(own(ed)?|bought|purchased?|home|our shelf|my shelf|gift)\b/i.test(where)),
       }
       const keep = (i: ImportItem) => {
         const before = items.get(i.externalId)
@@ -355,12 +438,31 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
       }
     }
   }
-  return [...items.values()]
+  return foldTogether([...items.values()])
+}
+
+/** A book can still be on the list of books to read long after it was read. It's one book, and the reading counts. */
+function foldTogether(items: ImportItem[]): ImportItem[] {
+  const kept = new Map<string, ImportItem>()
+  const indexes = new Map<string, ShelfIndex>()
+  for (const i of items) {
+    const who = i.readers.join()
+    const index = indexes.get(who) ?? new ShelfIndex()
+    indexes.set(who, index)
+    const before = kept.get(index.find(i) ?? '')
+    if (before) kept.set(before.externalId, { ...secondReading(before, i), externalId: before.externalId })
+    else {
+      kept.set(i.externalId, i)
+      index.add({ id: i.externalId, title: i.title, authors: i.authors, isbn: i.isbn ?? null })
+    }
+  }
+  return [...kept.values()]
 }
 
 /** The same book on two rows is a re-read: keep the latest date and anything only one row knows. */
 function secondReading(a: ImportItem, b: ImportItem): ImportItem {
-  const [old, fresh] = (a.finishedOn ?? '') > (b.finishedOn ?? '') ? [b, a] : [a, b]
+  const wish = (i: ImportItem) => i.status === 'want'
+  const [old, fresh] = wish(a) !== wish(b) ? (wish(a) ? [a, b] : [b, a]) : (a.finishedOn ?? '') > (b.finishedOn ?? '') ? [b, a] : [a, b]
   const out: ImportItem = { ...fresh }
   for (const k of Object.keys(old) as (keyof ImportItem)[]) {
     if (out[k] === null || out[k] === undefined || out[k] === '') out[k] = old[k] as never
