@@ -229,5 +229,11 @@ describe('planning an import', () => {
 it('chooses one genre from many subjects', () => {
   expect(pickGenre(['Fantasy', 'Arkenstone', 'juvenile fantasy'])).toBe('Fantasy')
   expect(pickGenre(['English literature'])).toBe('Fiction')
+  // A story that touches on psychology is still a story, and a stray subject far down the list doesn't count.
+  expect(pickGenre(['Sea stories', 'Fiction', 'Fishers', 'Old age', 'Cuba', 'Courage', 'Psychology'])).toBe('Fiction')
+  expect(pickGenre(['Non-fiction', 'Psychology'])).toBe('Mind & self')
+  expect(pickGenre([...Array(25).fill('Cosmology'), 'Physics', 'Literature'])).toBe('Science')
+  expect(pickGenre(['Civilization, history', ...Array(30).fill('Human beings'), 'Comic books, strips'])).toBe('History')
+  expect(pickGenre([...Array(30).fill('Mothers, fiction'), 'Crime, fiction'])).toBe('Fiction')
   expect(pickGenre([])).toBeNull()
 })

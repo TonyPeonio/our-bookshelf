@@ -17,13 +17,17 @@ const RULES: [string, RegExp][] = [
   ['History', /\bhistory\b/i],
 ]
 
+/** Labels for books of facts. A story can touch on psychology or history without being about them. */
+const FACTS = new Set(['Memoir & biography', 'Mind & self', 'Nature', 'Science', 'History'])
+const STORY = /(?<!non[- ])\bfiction\b|\bnovels?\b/i
+
 /** One shelf label from a long, messy list of library subjects. */
 export function pickGenre(subjects: string[]): string | null {
-  // Early subjects are the ones most people agreed on, so they get the first say.
-  for (const slice of [subjects.slice(0, 6), subjects.slice(0, 40)]) {
-    const text = slice.join(' | ')
-    const hit = RULES.find(([, re]) => re.test(text))
-    if (hit) return hit[0]
-  }
+  const story = STORY.test(subjects.slice(0, 12).join(' | '))
+  const rules = story ? RULES.filter(([name]) => !FACTS.has(name)) : RULES
+  // Early subjects are the ones most people agreed on, so they get the first say. Far down the list they are often wrong.
+  const first = (list: typeof RULES, most: number) => list.find(([, re]) => re.test(subjects.slice(0, most).join(' | ')))?.[0]
+  const hit = first(rules, 6) ?? first(rules, 20) ?? (story ? undefined : first(RULES.filter(([name]) => FACTS.has(name)), 40))
+  if (hit) return hit
   return /fiction|novel|literature/i.test(subjects.join(' | ')) ? 'Fiction' : null
 }
