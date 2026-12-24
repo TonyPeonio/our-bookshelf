@@ -115,44 +115,50 @@ async function forget() {
   set({ phase: 'connect', lib: null, offline: false, trouble: null })
 }
 
-/** Asks to be let in, with an invite if there is one. Devices in the owner's own network don't need one. */
-async function letIn(invited?: string | null): Promise<boolean> {
+/** Tries an invite, and the one this device already had. */
+async function letIn(invited?: string | null): Promise<'in' | 'nobody home' | 'no'> {
   const kept = savedKey()
   for (const key of new Set([invited ?? kept, kept])) {
     try {
-      const door = await home.door(key)
-      home.key = door.key
-      // Kept even where it isn't needed: the same phone may come back from outside the network.
-      saveKey(door.key)
-      return true
+      if (!(await home.door(key))) return 'nobody home'
+      useKey(key!)
+      return 'in'
     } catch (e) {
       if (!(e instanceof Trouble && e.kind === 'key')) throw e
     }
   }
-  return false
+  return 'no'
+}
+function useKey(key: string) {
+  home.key = key
+  saveKey(key)
 }
 
-/** We were turned away. The invite may have been changed since, so knock once more before forgetting everything. */
+/** The invite was turned down. Knock once more, in case another tab has the new one, before forgetting everything. */
 let checking = false
 async function lockedOut() {
   if (checking) return
   checking = true
-  const inside = await letIn().catch(() => true)
+  const answer = await letIn().catch(() => 'in')
   checking = false
-  if (inside) return void keeper?.look()
+  if (answer !== 'no') return void keeper?.look()
   await forget()
   set({ trouble: 'The invite to this shelf has changed. Ask for a new one.' })
 }
 
 /** Opens the shelf, showing this device's own copy while the real one is on its way. */
-export async function knock(invited?: string | null) {
+async function knock(invited?: string | null) {
   try {
-    if (!(await letIn(invited))) return savedKey() ? await lockedOut() : set({ phase: 'connect' })
+    const answer = await letIn(invited)
+    if (answer === 'no') return savedKey() ? await lockedOut() : set({ phase: 'connect' })
+    // The very first visitor gets to put up the shelf.
+    if (answer === 'nobody home' && !keeper) return set({ phase: 'welcome' })
   } catch (e) {
     // Can't be reached just now. Hold on to the invite until it can.
     if (invited && !savedKey()) saveKey(invited)
     home.key = savedKey()
     told.trouble(e as Trouble)
+    if (!home.key) return void setTimeout(() => void knock(), 5000)
   }
   const k = keeper ?? open(null)
   k.adopt(await leftBehind())
@@ -188,18 +194,28 @@ export async function startSync() {
 export async function connect(text: string) {
   const key = text.match(KEY_SHAPE)?.[0]
   if (!key) throw new Error('That isn’t an invite to this shelf. Copy the whole link.')
-  if (!(await letIn(key))) throw new Error('That invite doesn’t fit any more. Ask for a new one.')
+  if ((await letIn(key)) !== 'in') throw new Error('That invite doesn’t fit any more. Ask for a new one.')
   set({ trouble: null })
   const k = open(null)
   k.adopt(await leftBehind())
   await k.look()
-  if (!k.ready) throw new Error(state.trouble ?? 'The shelf’s computer didn’t answer. Try again in a moment.')
+  if (!k.ready) throw new Error(state.trouble ?? 'The shelf didn’t answer. Try again in a moment.')
 }
 
 export async function setUp(name: string, readers: Omit<Reader, 'id'>[], me: ReaderId) {
   hold = true
   try {
-    keeper!.make({ do: 'setUp', name, readers })
+    if (!savedKey()) {
+      useKey(
+        await home.newKey().catch((e: unknown) => {
+          throw e instanceof Trouble && e.kind === 'key' ? new Error('Someone has just put up a shelf here. If it wasn’t you, ask them for an invite.') : e
+        }),
+      )
+    }
+    const k = keeper ?? open(null)
+    await k.look()
+    // Someone else in the house may have got here first.
+    if (!k.shelf) k.make({ do: 'setUp', name, readers })
     if (!(await keeper!.send())) {
       keeper!.forget()
       throw new Error(state.trouble ?? 'You’re offline. Setting up needs a connection.')
@@ -223,20 +239,10 @@ export async function signOut() {
   await forget()
 }
 
-/** How the other reader gets in. */
-export const askDoor = () =>
-  home.door().then((door) => {
-    home.key = door.key
-    saveKey(door.key)
-    return door
-  })
+/** How the other reader gets in. The key sits after the #, which browsers never send along. */
+export const inviteLink = () => `${location.origin}${location.pathname}#key=${home.key ?? ''}`
 /** Shuts out every phone that came in with the old invite. */
-export async function changeInvite() {
-  const door = await home.changeKey()
-  home.key = door.key
-  saveKey(door.key)
-  return door
-}
+export const changeInvite = async () => useKey(await home.newKey())
 export const libbyTimeline = (url: string) => home.timeline(url)
 
 /* ---------- Changing things ---------- */

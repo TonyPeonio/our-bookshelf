@@ -9,7 +9,7 @@ import { openBrowser, openDevice, picture, startShelf } from './helper.mjs'
 let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  fillShelf(shelf.books)
+  fillShelf(shelf)
   browser = await openBrowser()
   page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] })
   await page.goto(shelf.origin)

@@ -18,8 +18,7 @@ before(async () => {
   fs.writeFileSync(film, toFilm(drawBarcode('9780593135204')))
   browser = await openBrowser([`--use-file-for-fake-video-capture=${film}`])
   one = await openDevice(browser, shelf, { known, viewport: { width: 1280, height: 860 }, permissions: ['camera', 'clipboard-read', 'clipboard-write'] })
-  // The other reader is somewhere else, and has only the invite.
-  two = await openDevice(browser, shelf, { known, outside: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  two = await openDevice(browser, shelf, { known, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 })
 after(async () => {
   await browser?.close()
@@ -84,7 +83,7 @@ test('searching shows what is already on the shelf', async () => {
 test('the other reader joins on a phone', async () => {
   await one.getByRole('button', { name: 'Settings' }).click()
   await one.getByRole('button', { name: 'Copy invite link' }).click()
-  await one.getByText('Link copied').waitFor()
+  await one.getByText('Invite link copied').waitFor()
   const link = await one.evaluate(() => navigator.clipboard.readText())
   await one.keyboard.press('Escape')
   await two.goto(shelf.origin)

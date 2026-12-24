@@ -18,35 +18,17 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 
 ## How it works
 
-The shelf lives on a computer you own. A small program there hands out the site and keeps the books in one file. [Tailscale](https://tailscale.com) gives it a secure address, so phones can reach it and use their cameras to scan. There is no cloud service, and nothing to sign up for if you already use Tailscale.
+The site is on [GitHub Pages](https://tonypeonio.github.io/our-bookshelf/). Pages can only show files, so a small program on [Cloudflare Workers](https://workers.cloudflare.com) saves the books. It fits in the free plan.
 
-- **Your own devices** just open it. Being in your Tailscale network is enough.
-- **Changes show straight away** and wait on the device until they are saved. The shelf opens and works while the computer is off or you have no signal.
+- **Whoever opens the site first puts up the shelf.** After that, nobody gets in without the invite.
+- **To invite the other reader,** open **Settings** and have them point their phone at the square code. They don't need an account.
+- **Changes show straight away** and wait on the device until they are saved. The shelf opens and works without a signal.
 - **If you both save at once,** each change is made again on top of the newest version, so both are kept. If you both change the very same thing, such as the title of one book, the later one stays.
 - **Older versions are kept,** one for each day something changed, for the last ninety days.
 
-### Setting up, on Windows
+On a phone, choose **Add to Home Screen** from the browser's menu to install it. If the installed app asks for an invite, paste the link there once.
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, and Tailscale signed in with [HTTPS turned on](https://tailscale.com/docs/how-to/set-up-https-certificates). Then:
-
-```powershell
-npm install
-npm run move-in
-```
-
-This makes a folder called `Our Bookshelf` in your user folder, starts the shelf now and whenever you sign in to Windows, and shows the address for your other devices. Run it again after changing the code. `npm run move-out` closes the shelf and leaves the books where they are.
-
-On a phone, choose **Add to Home Screen** from the browser's menu to install it.
-
-### Inviting someone outside your network
-
-[Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) can open the same address to the internet, so the other reader needs neither an account nor an app:
-
-```powershell
-tailscale funnel --bg 5280
-```
-
-Anyone can then reach the door, but only your own devices and people with the invite get past it. The invite is the square code under **Settings**. Share it only with each other. If a phone is lost, **Lost a phone?** makes a new one and shuts the old one out. If the installed app asks for an invite, paste the link there once.
+The invite has the key inside, so share it only with each other, and keep a copy somewhere safe: browsers sometimes clear what a site has saved. If a phone is lost, **Settings**, then **Lost a phone?** makes a new invite and shuts the old one out. If you have both lost the invite, `npm run new-invite` makes one, as long as you are signed in to the Cloudflare account.
 
 ## Bringing books in
 
@@ -73,11 +55,12 @@ It relies on the way Amazon's own page works, so it could stop working if Amazon
 ## Good to know
 
 - Book details and covers come from [Open Library](https://openlibrary.org).
-- One home is one shelf, for two people.
-- Your books are only ever on that computer and your own devices. Open Library sees the titles and barcodes that are looked up.
-- The books are in `Our Bookshelf\books\shelf.json`. To go back, close the shelf with `npm run move-out`, copy a file from `older` over it, and run `npm run move-in`.
+- One shelf, for two people.
+- Your books are only ever with that small program and on your own devices. Open Library sees the titles and barcodes that are looked up.
 
 ## For developers
+
+You need [Node.js](https://nodejs.org) 22.18 or newer, then `npm install`.
 
 | Command | What it does |
 | --- | --- |
@@ -85,6 +68,9 @@ It relies on the way Amazon's own page works, so it could stop working if Amazon
 | `npm run dev` | The site with your real books, on http://localhost:5178 |
 | `npm test` | Matching, imports, two devices in step, and who gets in |
 | `npm run test:browser` | Whole journeys in Chrome or Edge: scanning, imports, two devices, offline |
+| `npm run deploy-books` | Puts the program that saves the books online |
 | `npm run art` | Redraws the pixel art |
 
-React and Vite. The program that keeps the books is `server/home.ts`, with nothing but Node.js itself. Everything in the page that reads and saves is in `src/home`.
+React and Vite. The program that saves the books is in `worker`, and everything in the page that talks to it is in `src/home`. A push to `main` runs every check and then publishes the site.
+
+**To have a shelf of your own:** fork this, put your site's address in `wrangler.jsonc` and `scripts/books.mjs`, sign in with `npx wrangler login`, run `npm run deploy-books`, and set Pages to publish from GitHub Actions.

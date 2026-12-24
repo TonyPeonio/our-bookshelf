@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import type { Library, Reader } from '../../shared/types.ts'
 import { Button, Charm, Choice, Panel } from '../bits.tsx'
 import { exportLibrary } from '../logFile.ts'
 import { lightChoice, setLight, type LightChoice } from '../season.ts'
-import type { Door } from '../home/home.ts'
-import { askDoor, changeInvite, chooseMe, complain, save, signOut, toast } from '../store.ts'
+import { changeInvite, chooseMe, complain, inviteLink, save, signOut, toast } from '../store.ts'
 import { ReaderFields, type ReaderDraft } from './Doorway.tsx'
 
 export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose: () => void; onLight: () => void }) {
@@ -72,13 +71,9 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
 }
 
 function Invite() {
-  const [door, setDoor] = useState<Door | null>(null)
-  const [problem, setProblem] = useState('')
   const [changing, setChanging] = useState(false)
-  useEffect(() => void askDoor().then(setDoor, (e: Error) => setProblem(e.message)), [])
-  // Inside the owner's own network the address is enough. From outside it takes the invite too.
-  const link = door?.address ? door.address + (door.everywhere ? '#key=' + door.key : '') : ''
-  const qr = useMemo(() => (link ? 'data:image/svg+xml,' + encodeURIComponent(renderSVG(link, { border: 2 })) : ''), [link])
+  const link = inviteLink()
+  const qr = useMemo(() => 'data:image/svg+xml,' + encodeURIComponent(renderSVG(link, { border: 2 })), [link])
 
   if (changing) {
     return (
@@ -89,8 +84,7 @@ function Invite() {
           <Button
             kind="main"
             onClick={() =>
-              void changeInvite().then((d) => {
-                setDoor(d)
+              void changeInvite().then(() => {
                 setChanging(false)
                 toast({ title: 'New invite made', text: 'The old one doesn’t work any more.' })
               }, complain)
@@ -105,29 +99,15 @@ function Invite() {
   }
   return (
     <div className="invite">
-      <h3>{door && !door.everywhere ? 'Open it on another device' : 'Invite the other reader'}</h3>
-      {qr ? <img src={qr} width={184} height={184} alt="QR code that opens this shelf on another phone" /> : <div className="no-code" />}
+      <h3>Invite the other reader</h3>
+      <img src={qr} width={184} height={184} alt="QR code that opens this shelf on another phone" />
       <div>
-        {problem ? <p className="soft">{problem}</p>
-        : !door ? <p className="soft">Looking for the way in…</p>
-        : !door.address ? <p className="soft">The shelf is only open on this computer for now.</p>
-        : door.everywhere ? (
-          <>
-            <p>Point the other phone’s camera at this. They don’t need an account.</p>
-            <p className="soft">Anyone with this code or link can change the shelf, so only share it with each other.</p>
-          </>
-        ) : (
-          <>
-            <p>Point a phone’s camera at this. It works on any device that has Tailscale turned on and is in your network.</p>
-            <p className="soft">Nobody outside your network can open it.</p>
-          </>
-        )}
-        {link && (
-          <div className="row wrap">
-            <Button onClick={() => void navigator.clipboard.writeText(link).then(() => toast({ title: 'Link copied' }), complain)}>{door?.everywhere ? 'Copy invite link' : 'Copy the link'}</Button>
-            {door?.everywhere && door.own && <Button kind="quiet" onClick={() => setChanging(true)}>Lost a phone?</Button>}
-          </div>
-        )}
+        <p>Point the other phone’s camera at this. They don’t need an account.</p>
+        <p className="soft">Anyone with this code or link can change the shelf, so only share it with each other. Keep a copy of the link somewhere safe.</p>
+        <div className="row wrap">
+          <Button onClick={() => void navigator.clipboard.writeText(link).then(() => toast({ title: 'Invite link copied' }), complain)}>Copy invite link</Button>
+          <Button kind="quiet" onClick={() => setChanging(true)}>Lost a phone?</Button>
+        </div>
       </div>
     </div>
   )

@@ -1,0 +1,12 @@
+{
+  // The small program that saves the books. The site itself is on GitHub Pages.
+  "name": "our-bookshelf",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "vars": { "SITES": "https://tonypeonio.github.io http://localhost:5178" },
+  "durable_objects": { "bindings": [{ "name": "SHELF", "class_name": "Shelf" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shelf"] }]
+}

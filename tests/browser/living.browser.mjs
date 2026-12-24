@@ -10,7 +10,7 @@ import { lookNow, openBrowser, openDevice, picture, saved, startShelf } from './
 let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  fillShelf(shelf.books)
+  fillShelf(shelf)
   browser = await openBrowser()
   page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true })
   await page.goto(shelf.origin)
@@ -109,34 +109,27 @@ test('every screen passes an accessibility check, day and evening', async () => 
   assert.deepEqual((await Promise.all([check('day', 1280), check('evening', 390)])).flat(), [])
 })
 
-test('the invite lets a phone in from anywhere, until it is changed', async () => {
+test('the invite lets another phone in, until it is changed', async () => {
   const invite = async () => {
     await page.getByRole('button', { name: 'Copy invite link' }).click()
-    await page.getByText('Link copied').last().waitFor()
+    await page.getByText('Invite link copied').last().waitFor()
     return page.evaluate(() => navigator.clipboard.readText())
   }
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.locator('.invite img').waitFor()
   await picture(page, 'settings')
   const link = await invite()
-  const phone = await openDevice(browser, shelf, { outside: true, viewport: { width: 390, height: 844 } })
+  const phone = await openDevice(browser, shelf, { viewport: { width: 390, height: 844 } })
   await phone.goto(shelf.origin)
   await phone.getByText('Come on in').waitFor()
   await picture(phone, 'connect')
-  await phone.getByRole('button', { name: 'try again' }).click()
-  await phone.getByText('Come on in').waitFor()
   await phone.goto(link)
   await phone.getByText('Who’s this?').waitFor()
   assert.equal(new URL(phone.url()).hash, '', 'the invite does not stay in the address bar')
   await phone.getByRole('button', { name: 'Rowan' }).click()
   await phone.locator('.spine').first().waitFor()
-  // Guests can pass the invite on, but not change it.
-  await phone.getByRole('button', { name: 'Settings' }).click()
-  await phone.getByRole('button', { name: 'Copy invite link' }).waitFor()
-  assert.equal(await phone.getByRole('button', { name: 'Lost a phone?' }).count(), 0)
-  await phone.keyboard.press('Escape')
-  const tablet = await openDevice(browser, shelf, { outside: true, me: 2 })
-  await tablet.goto(link)
+  const tablet = await openDevice(browser, shelf, { me: 2 })
+  await tablet.goto(shelf.origin)
   await tablet.locator('.spine').first().waitFor()
 
   await page.getByRole('button', { name: 'Lost a phone?' }).click()
@@ -168,29 +161,18 @@ test('the invite lets a phone in from anywhere, until it is changed', async () =
   await page.keyboard.press('Escape')
 })
 
-test('when only your own devices can reach it, no invite is needed', async () => {
-  shelf.everywhere = false
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByText('Nobody outside your network can open it.').waitFor()
-  await picture(page, 'settings-own')
-  await page.getByRole('button', { name: 'Copy the link' }).click()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shelf.origin)
-  await page.keyboard.press('Escape')
-  shelf.everywhere = true
-})
-
-test('the shelf still opens while its computer is off', async () => {
+test('the shelf still opens when the place that saves the books is down', async () => {
   const tab = await openDevice(browser, shelf, { me: 1 })
   await tab.goto(shelf.origin)
   await tab.locator('.spine').first().waitFor()
   await tab.waitForFunction(async () => !!(await caches.match('saved-shelf')))
-  tab.context().homeAsleep = true
+  tab.context().shelfAway = true
   await tab.reload()
-  await tab.getByText('The shelf’s computer can’t be reached just now.').waitFor()
+  await tab.getByText('The shelf can’t be reached just now.').waitFor()
   assert.equal(await tab.locator('.spine').count(), 70)
-  tab.context().homeAsleep = false
+  tab.context().shelfAway = false
   await lookNow(tab)
-  await tab.getByText('The shelf’s computer can’t be reached').waitFor({ state: 'detached' })
+  await tab.getByText('The shelf can’t be reached').waitFor({ state: 'detached' })
   await tab.context().close()
 })
 

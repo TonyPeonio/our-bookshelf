@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { CHARMS, RIBBONS, type CharmName, type Reader, type RibbonColour } from '../../shared/types.ts'
 import { art, Button, Charm, ribbonStyle } from '../bits.tsx'
-import { chooseMe, connect, knock, setUp, useStore } from '../store.ts'
+import { chooseMe, connect, setUp, useStore } from '../store.ts'
 
 export type ReaderDraft = Omit<Reader, 'id'>
 
@@ -86,25 +86,22 @@ export function Connect() {
   const [invite, setInvite] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const attempt = async (go: () => Promise<unknown>) => {
-    setBusy(true)
-    setProblem('')
-    try {
-      await go()
-    } catch (err) {
-      setProblem((err as Error).message)
-    }
-    setBusy(false)
-  }
   return (
     <Room>
       <h1>Come on in</h1>
       {trouble && !problem && <p className="problem" role="alert">{trouble}</p>}
       <p>This shelf belongs to two people. If you’re one of them, open the invite link, or point your phone at the square code under Settings on a device that’s already in.</p>
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault()
-          void attempt(() => connect(invite))
+          setBusy(true)
+          setProblem('')
+          try {
+            await connect(invite)
+          } catch (err) {
+            setProblem((err as Error).message)
+          }
+          setBusy(false)
         }}
       >
         <label className="field">
@@ -114,7 +111,6 @@ export function Connect() {
         {problem && <p className="problem" role="alert">{problem}</p>}
         <Button kind="main" type="submit" disabled={busy || !invite.trim()}>{busy ? 'Opening…' : 'Open the door'}</Button>
       </form>
-      <p className="soft small own-device">Your own phone or computer? Turn on Tailscale, then <button type="button" className="link" disabled={busy} onClick={() => void attempt(() => knock())}>try again</button>.</p>
     </Room>
   )
 }

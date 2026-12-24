@@ -8,7 +8,7 @@
   },
   "include": [
     "tests/*.ts",
-    "server",
+    "worker",
     "shared",
     "vite.config.ts"
   ]

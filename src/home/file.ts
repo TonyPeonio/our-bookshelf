@@ -9,7 +9,7 @@ export interface StoredBook extends Book {
   removedAt: number | null
 }
 
-/** The whole shelf: one file, `shelf.json`, on a computer the readers own. */
+/** The whole shelf: one file, kept by the program in worker/home.ts. */
 export interface ShelfFile {
   version: 1
   /** Goes up by one with every save, so an old copy is never mistaken for a new one. */

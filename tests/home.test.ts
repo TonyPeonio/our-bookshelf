@@ -1,76 +1,80 @@
-import fs from 'node:fs'
-import http from 'node:http'
-import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { libbyTimeline } from '../server/home.ts'
 import { act, pack, type ShelfFile } from '../src/home/file.ts'
-import { FROM_OUTSIDE, FROM_OWN_NETWORK, TestHome } from './home.ts'
+import { libbyTimeline } from '../worker/home.ts'
+import { TestHome } from './home.ts'
 
 const shelf = (rev: number) =>
   pack({ ...act(null, { do: 'setUp', name: 'Shelf ' + rev, readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'lagoon', charm: 'moon' }] }).file, rev } as ShelfFile)
 
 let home: TestHome
-beforeEach(async () => void (home = await new TestHome().start()))
-afterEach(async () => {
+beforeEach(() => void (home = new TestHome()))
+afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
-  await home.stop()
 })
+const claim = async () => ((await (await home.fetch('/api/door', { method: 'POST' })).json()) as { key: string }).key
+/** Asks with the invite, unless told otherwise. */
 const ask = (method: string, where: string, headers: Record<string, string> = {}, body?: string) =>
-  home.fetch('/api/' + where, { method, body, headers: { 'x-shelf': '1', ...headers } })
+  home.fetch('/api/' + where, { method, body, headers: { authorization: 'Bearer ' + home.key, ...headers } })
 const save = (text: string, replaces = 'none', headers = {}) => ask('PUT', 'shelf', { 'x-replaces': replaces, ...headers }, text)
-/** Asks without any help from fetch, which won't let us choose the Host. */
-const raw = (target: string, headers: http.OutgoingHttpHeaders) =>
-  new Promise<{ status: number; body: string }>((done, fail) => {
-    const { port } = new URL(home.origin)
-    http.get({ host: '127.0.0.1', port, path: target, headers }, (res) => {
-      let body = ''
-      res.on('data', (d) => (body += d)).on('end', () => done({ status: res.statusCode!, body }))
-    }).on('error', fail)
-  })
 
 describe('who gets in', () => {
-  it('lets in this computer and the owner’s own network, and nobody else without the invite', async () => {
+  it('gives the first visitor the invite, and nobody after that', async () => {
+    expect((await ask('GET', 'door')).status).toBe(404)
+    // Looking doesn't claim it.
+    expect(home.files.size).toBe(0)
+    const key = await claim()
+    expect(key).toMatch(/^shelf_[\w-]{32}$/)
+    expect((await home.fetch('/api/door', { method: 'POST' })).status).toBe(401)
+    expect(home.key).toBe(key)
+  })
+
+  it('turns away every kind of question without the invite', async () => {
+    const key = await claim()
     await save(shelf(1))
-    const invited = { authorization: 'Bearer ' + home.key }
-    const status = async (h: Record<string, string>) => (await ask('GET', 'shelf', h)).status
-    expect(await status({})).toBe(200)
-    expect(await status(FROM_OWN_NETWORK)).toBe(200)
-    expect(await status(FROM_OUTSIDE)).toBe(401)
-    expect(await status({ ...FROM_OUTSIDE, authorization: 'Bearer ' + home.key.slice(0, -1) + '~' })).toBe(401)
-    expect(await status({ ...FROM_OUTSIDE, ...invited })).toBe(200)
-    // Brought by Tailscale, but from a device without a person.
-    expect(await status({ 'x-forwarded-for': '100.64.0.9' })).toBe(401)
-    // Someone outside who claims to be in the network, or on this very computer.
-    expect(await status({ ...FROM_OUTSIDE, 'tailscale-user-login': 'reader@example.com' })).toBe(401)
-    expect((await raw('/api/shelf', { host: 'localhost', ...FROM_OUTSIDE })).status).toBe(401)
-    // Another site that points its own name at this computer.
-    expect((await raw('/api/shelf', { host: 'evil.example' })).status).toBe(401)
+    const before = JSON.stringify([...home.files])
+    const almost = key.slice(0, -1) + (key.endsWith('A') ? 'B' : 'A')
+    for (const authorization of ['', 'Bearer ', 'Bearer ' + almost, 'Bearer ' + key + 'x', 'Bearer ' + key.slice(0, -1), 'Bearer undefined']) {
+      for (const [method, where] of [['GET', 'shelf'], ['PUT', 'shelf'], ['GET', 'door'], ['POST', 'door'], ['POST', 'libby'], ['GET', 'older'], ['GET', 'whatever']]) {
+        const res = await ask(method, where, { authorization, 'x-replaces': home.files.get('sha')! }, method === 'GET' ? undefined : shelf(2))
+        expect([authorization, method, where, res.status]).toEqual([authorization, method, where, 401])
+        expect(await res.text()).not.toContain('Wren')
+      }
+    }
+    expect(JSON.stringify([...home.files])).toBe(before)
   })
 
-  it('turns away every kind of question from outside, not just the shelf', async () => {
-    for (const [method, where] of [['GET', 'shelf'], ['PUT', 'shelf'], ['GET', 'door'], ['POST', 'door'], ['POST', 'libby'], ['GET', 'whatever']]) expect((await ask(method, where, FROM_OUTSIDE, method === 'GET' ? undefined : '{}')).status).toBe(401)
-    expect(home.shelf).toBe('')
+  it('makes a new invite, and the old one stops working', async () => {
+    const old = await claim()
+    const { key } = await (await ask('POST', 'door')).json()
+    expect(key).not.toBe(old)
+    expect((await ask('GET', 'door', { authorization: 'Bearer ' + old })).status).toBe(401)
+    expect((await ask('GET', 'door', { authorization: 'Bearer ' + key })).status).toBe(200)
   })
 
-  it('makes a new invite for the owner only, and the old one stops working', async () => {
-    const old = { ...FROM_OUTSIDE, authorization: 'Bearer ' + home.key }
-    expect(await (await ask('GET', 'door', old)).json()).toMatchObject({ key: home.key, own: false, everywhere: true })
-    expect((await ask('POST', 'door', old)).status).toBe(403)
-    const { key } = await (await ask('POST', 'door', FROM_OWN_NETWORK)).json()
-    expect(key).toBe(home.key)
-    expect((await ask('GET', 'door', old)).status).toBe(401)
-    expect((await ask('GET', 'door', { ...old, authorization: 'Bearer ' + key })).status).toBe(200)
+  it('can be opened again by the owner of the account when every invite is lost', async () => {
+    const old = await claim()
+    const pass = 'f'.repeat(64)
+    const rescue = () => ask('POST', 'door', { authorization: 'Bearer ' + pass })
+    expect((await rescue()).status).toBe(401)
+    home.rescue = ''
+    expect((await ask('POST', 'door', { authorization: '' })).status).toBe(401)
+    home.rescue = pass
+    expect((await rescue()).status).toBe(200)
+    expect(home.key).not.toBe(old)
   })
 
-  it('ignores changes that another site sends through someone’s browser', async () => {
-    const res = await home.fetch('/api/shelf', { method: 'PUT', body: shelf(1), headers: { 'x-replaces': 'none', 'content-type': 'text/plain' } })
-    expect([res.status, home.shelf]).toEqual([403, ''])
-    expect((await ask('OPTIONS', 'shelf')).headers.get('access-control-allow-origin')).toBeNull()
+  it('only answers pages from the shelf’s own site', async () => {
+    await claim()
+    const allowed = async (origin: string, method = 'GET') => (await ask(method, 'door', { origin })).headers.get('access-control-allow-origin')
+    expect(await allowed(home.site)).toBe(home.site)
+    expect(await allowed(home.site, 'OPTIONS')).toBe(home.site)
+    for (const other of ['https://evil.example', home.site + '.evil.example', 'null']) expect([await allowed(other), await allowed(other, 'OPTIONS')]).toEqual([null, null])
   })
 })
 
 describe('the file', () => {
+  beforeEach(() => claim())
   it('is only replaced by someone who saw the newest one', async () => {
     expect((await ask('GET', 'shelf')).status).toBe(404)
     const { sha } = await (await save(shelf(1))).json()
@@ -96,28 +100,18 @@ describe('the file', () => {
   })
 
   it('keeps how the shelf was at the start of each day, for ninety days', async () => {
-    const older = path.join(home.books, 'older')
-    for (let i = 0; i < 100; i++) fs.writeFileSync(path.join(older, `shelf-${new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10)}.json`), 'old')
-    fs.writeFileSync(path.join(older, 'my own notes.txt'), 'keep me')
-    let { sha } = await (await save(shelf(1))).json()
-    for (const rev of [2, 3]) ({ sha } = await (await save(shelf(rev), sha)).json())
-    const today = `shelf-${new Date().toISOString().slice(0, 10)}.json`
-    expect(fs.readFileSync(path.join(older, today), 'utf8')).toBe(shelf(1))
-    const left = fs.readdirSync(older)
-    expect(left.filter((f) => f.endsWith('.json'))).toHaveLength(90)
-    expect(left).toContain('my own notes.txt')
-    expect(left).not.toContain('shelf-2020-01-01.json')
-  })
-})
-
-describe('the site', () => {
-  it('hands out the site and nothing else on the computer', async () => {
-    fs.writeFileSync(path.join(home.dir, 'index.html'), '<p>hello')
-    expect(await (await home.fetch('/')).text()).toBe('<p>hello')
-    for (const sneaky of ['/../../package.json', '/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/x', '/C:/Windows/win.ini', '/C:%5CWindows%5Cwin.ini', '/..%5c..%5cpackage.json', '/index.html%00.png', '/books']) {
-      expect([sneaky, (await raw(sneaky, { host: 'localhost' })).status]).toEqual([sneaky, 404])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let sha = 'none'
+    for (let day = 0; day < 100; day++) {
+      vi.setSystemTime(Date.UTC(2026, 0, 1 + day, 9))
+      for (const rev of [day * 2 + 1, day * 2 + 2]) ({ sha } = await (await save(shelf(rev), sha)).json())
     }
-    expect((await raw('/%zz', { host: 'localhost' })).status).toBe(404)
+    const { days } = (await (await ask('GET', 'older')).json()) as { days: string[] }
+    expect([days.length, days[0], days.at(-1)]).toEqual([90, '2026-04-10', '2026-01-11'])
+    // What was there that morning: the last save of the day before.
+    expect(await (await ask('GET', 'older/2026-04-10')).text()).toBe(shelf(198))
+    expect((await ask('GET', 'older/2020-01-01')).status).toBe(404)
+    expect((await ask('GET', 'older/key')).status).toBe(404)
   })
 })
 

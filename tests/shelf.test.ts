@@ -17,7 +17,7 @@ class Device {
   keeper: Keeper
   constructor(copy?: Copy) {
     devices.push(this)
-    this.keeper = new Keeper(new Home(), {
+    this.keeper = new Keeper(new Home(home.key), {
       shelf: (f) => (this.seen = f), trouble: (t) => (this.trouble = t), waiting: (w) => (this.waiting = [...w]), copy: (c) => (this.copy = c),
     }, copy)
   }
@@ -35,19 +35,19 @@ const row = (title: string, extra: Partial<ImportItem> = {}): ImportItem => ({ k
 let home: TestHome
 let first: Device
 beforeEach(async () => {
-  home = await new TestHome().start()
+  home = new TestHome()
   vi.stubGlobal('fetch', home.fetch)
+  await new Home().newKey()
   first = new Device()
   await first.keeper.look()
   expect(first.seen).toBeNull()
   first.keeper.make({ do: 'setUp', name: 'Our shelf', readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'lagoon', charm: 'moon' }] })
   expect(await first.keeper.send()).toBe(true)
 })
-afterEach(async () => {
+afterEach(() => {
   // Anything still waiting to be saved would turn up in the next test.
   for (const d of devices.splice(0)) d.keeper.stop()
   vi.unstubAllGlobals()
-  await home.stop()
 })
 const saved = () => unpack(home.shelf)
 const second = async () => {
@@ -133,7 +133,7 @@ describe('two devices', () => {
 
 describe('without a connection', () => {
   it('keeps changes and saves them later', async () => {
-    home.down = 'offline'
+    home.down = true
     first.add('Emma')
     expect(first.books).toHaveLength(1)
     expect(await first.keeper.send()).toBe(false)
@@ -146,7 +146,7 @@ describe('without a connection', () => {
 
   it('lets the next visit save what the last one could not', async () => {
     const { copy } = first
-    home.down = 'offline'
+    home.down = true
     first.add('Emma')
     const left = JSON.parse(JSON.stringify(first.waiting)) as Change[]
     first.keeper.stop()
@@ -162,14 +162,12 @@ describe('without a connection', () => {
     expect(saved().books).toHaveLength(1)
   })
 
-  it('treats a computer that is on, with the shelf not running yet, the same way', async () => {
-    home.down = 'asleep'
+  it('never takes a save for done when the shelf has vanished', async () => {
+    home.files.clear()
     first.add('Emma')
     expect(await first.keeper.send()).toBe(false)
-    expect(first.trouble?.kind).toBe('offline')
-    home.down = false
-    expect(await first.keeper.send()).toBe(true)
-    expect(saved().books).toHaveLength(1)
+    expect(first.trouble?.kind).toBe('missing')
+    expect([first.waiting.length, first.books.length]).toEqual([1, 1])
   })
 })
 

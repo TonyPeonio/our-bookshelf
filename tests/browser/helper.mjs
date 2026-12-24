@@ -1,13 +1,40 @@
-// Runs the real program with the built site, and opens it in Edge or Chrome.
+// Serves the built site from a folder, the way GitHub Pages does, and opens it in Edge or Chrome.
+// The program that saves the books is the real one too, but it runs right here.
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
-import { FROM_OUTSIDE, TestHome } from '../home.ts'
+import { TestHome } from '../home.ts'
 
 const dist = path.join(import.meta.dirname, '../../dist')
+const FOLDER = '/our-bookshelf/'
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', wasm: 'application/wasm', woff2: 'font/woff2', woff: 'font/woff', webmanifest: 'application/manifest+json' }
+/** Where the built site thinks the books are saved. */
+const BOOKS = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../shelf.config.json'), 'utf8')).books
 /** Set this to a folder to keep screenshots. */
 const PICTURES = process.env.SHELF_PICTURES
 
-export const startShelf = () => new TestHome().start(dist)
+export async function startShelf() {
+  const home = new TestHome()
+  const server = http.createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x')
+    const file = path.join(dist, pathname.slice(FOLDER.length) || 'index.html')
+    if (!pathname.startsWith(FOLDER) || !file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end()
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(fs.readFileSync(file))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  home.site = `http://localhost:${server.address().port}`
+  return Object.assign(home, {
+    origin: home.site + FOLDER,
+    dir: fs.mkdtempSync(path.join(os.tmpdir(), 'bookshelf-test-')),
+    async stop() {
+      server.closeAllConnections()
+      server.close()
+      fs.rmSync(this.dir, { recursive: true, force: true })
+    },
+  })
+}
 
 export async function openBrowser(args = []) {
   for (const channel of ['chrome', 'msedge']) {
@@ -31,20 +58,16 @@ function openLibrary(url, known) {
   return { docs: q.startsWith('isbn:') ? [] : Object.values(known).map((b) => ({ title: b.title, author_name: [b.authors], number_of_pages_median: b.pages })) }
 }
 
-/**
- * A phone or a laptop. It is in the owner's own network, unless it comes from `outside`.
- * With `me` it already knows which reader it belongs to.
- */
-export async function openDevice(browser, shelf, { me, outside = false, storage = {}, known = {}, ...options } = {}) {
-  const localStorage = Object.entries({ ...(me ? { 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
-  const context = await browser.newContext({
-    ...options, storageState: { cookies: [], origins: [{ origin: new URL(shelf.origin).origin, localStorage }] },
-    ...(outside ? { extraHTTPHeaders: FROM_OUTSIDE } : {}),
-  })
-  await context.route(shelf.origin + 'api/**', async (route) => {
-    if (context.offline || context.homeAsleep) return route.abort('internetdisconnected')
+/** A phone or a laptop. With `me` it is already in, as that reader. */
+export async function openDevice(browser, shelf, { me, storage = {}, known = {}, ...options } = {}) {
+  const localStorage = Object.entries({ ...(me ? { 'shelf-key': shelf.key, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
+  const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: shelf.site, localStorage }] } })
+  await context.route(BOOKS + '/**', async (route) => {
+    if (context.offline || context.shelfAway) return route.abort('internetdisconnected')
+    const r = route.request()
     if (context.slow) await new Promise((done) => setTimeout(done, context.slow()))
-    await route.continue().catch(() => {})
+    const a = await shelf.answer(new Request(r.url(), { method: r.method(), headers: { ...r.headers(), origin: shelf.site }, body: r.postData() ?? undefined }))
+    await route.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: Buffer.from(await a.arrayBuffer()) }).catch(() => {})
   })
   const elsewhere = { 'access-control-allow-origin': '*' }
   await context.route('https://openlibrary.org/**', (r) =>

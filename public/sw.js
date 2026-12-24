@@ -5,7 +5,7 @@ const COVERS = 'shelf-covers-1'
 const KEEP = [SHELL, FILES, COVERS, 'shelf-data']
 const MOST_COVERS = 600
 const MOST_FILES = 160
-/** A computer that is switched off doesn't say no. It says nothing at all, for a long time. */
+/** A weak signal doesn't say no. It says nothing at all, for a long time. */
 const PATIENCE = 2500
 
 /** The site can live in a folder, such as /our-bookshelf/. */
@@ -18,6 +18,7 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.add(HOME)).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', (e) => {
+  // Other sites can share this address, so only tidy up after ourselves.
   e.waitUntil(
     caches
       .keys()
@@ -39,7 +40,7 @@ self.addEventListener('message', (e) => {
   )
 })
 
-/** The page itself: the newest one, unless home is asleep or slow to answer. */
+/** The page itself: the newest one, unless that takes too long. */
 async function newestFirst(e) {
   const cache = await caches.open(SHELL)
   const fresh = fetch(e.request).then(async (res) => {
