@@ -452,7 +452,7 @@ input[aria-invalid='true'] { border-color: var(--rust); }
   .invite { grid-template-columns: 1fr; }
   .window canvas { width: 104px; height: 72px; }
   .standing-book { width: 62px; height: 93px; }
-  .standing-name i { display: none; }
+  .standing-name i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .actions .btn { gap: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {

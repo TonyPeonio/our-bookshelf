@@ -204,7 +204,7 @@ export function packShelves(groups: Group[], width: number, shelfHeight: number,
   // A mostly empty last shelf gets some company.
   if (end.books.length && !end.ornament && room - x > 260) {
     // Three along from the shelves above and below, so there are never two the same in a row.
-    const name = ORNAMENT_NAMES[((shelves.length - 1) / 2 + 2) % ORNAMENT_NAMES.length]
+    const name = ORNAMENT_NAMES[(Math.floor((shelves.length - 1) / 2) + 2) % ORNAMENT_NAMES.length]
     end.ornament = { name, x: width - EDGE - ORNAMENTS[name][0] * 2 - 14 }
   }
   while (shelves.length < atLeast) open()

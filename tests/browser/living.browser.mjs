@@ -1,5 +1,7 @@
 // Offline, phones, settings, saving to Excel, and the installed app.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import readExcel from 'read-excel-file/node'
 import { fillShelf } from '../demo.mjs'
@@ -62,6 +64,43 @@ test('panels fit on a small phone', async () => {
     await page.keyboard.press('Escape')
   }
   await page.setViewportSize({ width: 1280, height: 860 })
+})
+
+test('every screen passes an accessibility check, day and evening', async () => {
+  const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
+  const check = async (light, width) => {
+    // Only this tab may run the checker: the site's own rules would block it.
+    const visitor = await browser.newContext({ viewport: { width, height: 860 }, bypassCSP: true })
+    await visitor.addCookies([cookie])
+    const tab = await openTab(visitor)
+    tab.setDefaultTimeout(8000)
+    await tab.addInitScript((l) => localStorage.setItem('light', l), light)
+    await tab.goto(shelf.origin)
+    await tab.locator('.spine').first().waitFor()
+    await tab.evaluate(axe)
+    const problems = []
+    const look = async (where) => {
+      await tab.waitForTimeout(350)
+      const { violations } = await tab.evaluate(() => globalThis.axe.run(document.querySelector('dialog[open]') ?? document, {
+        resultTypes: ['violations'],
+        // A spine says "Circe" and "Miller"; its spoken name is "Circe by Madeline Miller". Saying "Circe" still finds it.
+        rules: { 'label-content-name-mismatch': { enabled: false } },
+      }))
+      problems.push(...violations.map((v) => `${light} ${where}: ${v.id} at ${v.nodes[0].target}`))
+    }
+    await look('shelf')
+    await tab.locator('.spine').nth(1).click()
+    await look('book')
+    await tab.keyboard.press('Escape')
+    for (const name of ['Scan', 'Add', 'Bring in', 'Settings']) {
+      await tab.getByRole('button', { name, exact: true }).click()
+      await look(name)
+      await tab.keyboard.press('Escape')
+    }
+    await visitor.close()
+    return problems
+  }
+  assert.deepEqual((await Promise.all([check('day', 1280), check('evening', 390)])).flat(), [])
 })
 
 test('the invite link lets another phone in, until the key changes', async () => {

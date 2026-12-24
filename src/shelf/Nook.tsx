@@ -38,12 +38,13 @@ export function Nook({ books, readers, light, onOpen }: { books: BookView[]; rea
       <img className="nook-lamp" src={`/art/lantern${light === 'day' ? '' : '-lit'}.png`} width={52} height={84} alt="" />
       <div className="reading-now">
         {reading.map(({ book, reader }) => (
-          <button key={book.id + reader.id} type="button" className="standing" onClick={() => onOpen(book.id)} aria-label={`${reader.name} is reading ${book.title}`}>
-            <span className="standing-book">
+          <button key={book.id + reader.id} type="button" className="standing" onClick={() => onOpen(book.id)}>
+            <span className="standing-book" aria-hidden="true">
               <Cover book={book} />
               <span className={`ribbon cut-${reader.id} mid`} style={ribbonStyle(reader.ribbon)} />
             </span>
             <span className="standing-name">{reader.name}<i>’s reading</i></span>
+            <span className="sr"> {book.title}</span>
           </button>
         ))}
         {!reading.length && <p className="nook-note">Books you’re in the middle of stand here.</p>}

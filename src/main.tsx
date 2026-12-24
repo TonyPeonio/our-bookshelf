@@ -8,6 +8,7 @@ import '@fontsource/josefin-sans/latin-600.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { Fallen } from './Fallen.tsx'
 import { applyMood } from './season.ts'
 import { startSync } from './store.ts'
 import './styles.css'
@@ -16,7 +17,9 @@ applyMood()
 startSync()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Fallen>
+      <App />
+    </Fallen>
   </StrictMode>,
 )
 

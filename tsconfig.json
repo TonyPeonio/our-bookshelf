@@ -14,5 +14,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "shared"]
+  "include": ["tests/packing.test.ts", "src", "shared"]
 }
