@@ -22,7 +22,7 @@ The site is a set of plain files on [GitHub Pages](https://tonypeonio.github.io/
 
 - Anyone can open the site, but it's an empty doorway without the key.
 - Changes show straight away and wait on the device until they are saved, so a bad signal doesn't matter.
-- If you both save at once, each change is made again on top of the newest version. Nothing is lost.
+- If you both save at once, each change is made again on top of the newest version, so both are kept. If you both change the very same thing, such as the title of one book, the later one stays.
 - Every save is a commit, so the private repository keeps the whole history. To go back, open `shelf.json` there and look under **History**.
 
 ### Setting up, once
@@ -31,7 +31,7 @@ The site is a set of plain files on [GitHub Pages](https://tonypeonio.github.io/
 2. Under **Repository access**, choose **Only select repositories** and pick the private repository with the books.
 3. Press **Generate token**, copy it, and paste it on the site.
 
-The other reader doesn't need an account. Open **Settings** and have them point their phone at the square code. On a phone, choose **Add to Home Screen** from the browser's menu to install it.
+The other reader doesn't need an account. Open **Settings** and have them point their phone at the square code. On a phone, choose **Add to Home Screen** from the browser's menu to install it. If the installed one asks for a key, paste the invite link there once.
 
 The invite has the key inside, so only share it with each other. If a phone is lost, **Settings**, then **Lost a phone?** explains how to swap the key.
 

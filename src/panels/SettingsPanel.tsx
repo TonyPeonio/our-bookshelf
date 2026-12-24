@@ -15,7 +15,6 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
   return (
     <Panel title="Settings" onClose={onClose} className="settings-panel">
       <section>
-        <h3>Invite the other reader</h3>
         <Invite />
       </section>
       <section>
@@ -79,6 +78,7 @@ function Invite() {
   if (renewing) {
     return (
       <>
+        <h3>Swap the key</h3>
         <p>
           First delete the old key on <a href={allKeysUrl} target="_blank" rel="noreferrer">GitHub’s list of keys</a>. That shuts out every device at once. Then make a new one:
         </p>
@@ -96,6 +96,7 @@ function Invite() {
   }
   return (
     <div className="invite">
+      <h3>Invite the other reader</h3>
       <img src={qr} width={184} height={184} alt="QR code that opens this shelf on another phone" />
       <div>
         <p>Point the other phone’s camera at this. They don’t need an account.</p>

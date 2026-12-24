@@ -13,6 +13,9 @@ import { applyMood } from './season.ts'
 import { startSync } from './store.ts'
 import './styles.css'
 
+/** The name of every little picture, filled in by vite.config.ts. */
+declare const ART_FILES: string[]
+
 applyMood()
 void startSync()
 createRoot(document.getElementById('root')!).render(
@@ -26,8 +29,10 @@ createRoot(document.getElementById('root')!).render(
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', async () => {
     await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {})
-    // Everything this first visit loaded arrived before the helper was awake. Ask it to keep those files too.
+    // Everything this first visit loaded arrived before the helper was awake. Ask it to keep those files too,
+    // and all the artwork, so nothing is missing the first time it's needed without a connection.
     const { active } = await navigator.serviceWorker.ready
-    active?.postMessage({ keep: performance.getEntriesByType('resource').map((r) => r.name) })
+    const artwork = ART_FILES.map((name) => new URL(`art/${name}`, document.baseURI).href)
+    active?.postMessage({ keep: [...performance.getEntriesByType('resource').map((r) => r.name), ...artwork] })
   })
 }
