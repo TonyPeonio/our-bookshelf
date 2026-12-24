@@ -183,4 +183,37 @@ test('it fits on a phone, and says when nobody answers', async () => {
   await phone.context().close()
 })
 
+test('books that don’t say which series they are in line up by themselves', async () => {
+  const other = await startShelf()
+  try {
+    const add = (title, authors, n) => ({ do: 'add', id: 'b' + n, at: n, by: 1, book: { title, authors }, home: false, readBy: [] })
+    const names = [['Nightjar', 'Ada Finch'], ['Pebble', 'Bo Marsh'], ['Tidewater', 'Ada Finch'], ['Shingle', 'Bo Marsh'], ['Hollow Hill', 'Ada Finch'], ['Zinnia', 'Cleo Ash']]
+    fillShelf(other, names.map(([t, a], n) => add(t, a, n + 1)))
+    const tab = await openDevice(browser, other, { me: 1, known, series, viewport: { width: 1280, height: 900 } })
+    const order = () => tab.locator('.spine').evaluateAll((all) => all.map((s) => s.getAttribute('aria-label').split(/ by |,|\./)[0]))
+    await tab.goto(other.origin)
+    await tab.waitForFunction(() => document.querySelectorAll('.spine')[1]?.getAttribute('aria-label').startsWith('Tidewater'))
+    assert.deepEqual(await order(), ['Zinnia', 'Tidewater', 'Hollow Hill', 'Nightjar', 'Shingle', 'Pebble'])
+    await picture(tab, 'together')
+    assert.equal(tab.context().askedSeries.length, 1, 'all of them in one go')
+
+    // Taking a series out sticks, and nobody is asked about the same books again.
+    await tab.locator('.spine', { hasText: 'Nightjar' }).click()
+    await tab.getByRole('button', { name: 'Edit details' }).click()
+    await tab.getByLabel('Series', { exact: true }).fill('')
+    await tab.getByLabel('Number', { exact: true }).fill('')
+    await tab.getByRole('button', { name: 'Save changes' }).click()
+    await saved(other, (text) => text.split('"series":"The Lantern Road"').length === 3, 'one less')
+    await tab.reload()
+    await tab.locator('.spine').first().waitFor()
+    await tab.waitForTimeout(1500)
+    assert.equal(tab.context().askedSeries.length, 1, 'it asked again')
+    assert.equal(other.shelf.split('"series":"The Lantern Road"').length, 3)
+    assert.deepEqual(tab.troubles, [])
+    await tab.context().close()
+  } finally {
+    await other.stop()
+  }
+})
+
 test('nothing went wrong behind the scenes', () => assert.deepEqual(page.troubles, []))

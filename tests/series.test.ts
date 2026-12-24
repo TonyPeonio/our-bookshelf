@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { findSeries, onShelf, partsQuestion, sameSeries, sortOut, type OlSeriesDoc, type WikiPart } from '../src/home/series.ts'
+import { sameSeries } from '../shared/match.ts'
+import { findSeries, onShelf, partsQuestion, sortOut, type OlSeriesDoc, type WikiPart } from '../src/home/series.ts'
 
 const AUTHOR = 'Ada Finch'
 const ROAD = 'The Lantern Road'
@@ -104,6 +105,6 @@ describe('asking', () => {
     expect((await findSeries(book('Tidewater', 'no source'))).series).toEqual([])
   })
   it('keeps odd names from spoiling the question', () => {
-    expect(partsQuestion('Ada "Ink" Finch')).toContain('"Ada \\"Ink\\" Finch"@en')
+    expect(partsQuestion(['Ada "Ink" Finch'])).toContain('"Ada \\"Ink\\" Finch"@en')
   })
 })

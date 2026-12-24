@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { hasRead, type ReaderId } from '../shared/types.ts'
 import { Button, Charm, Choice, Icon, RibbonMark } from './bits.tsx'
-import { useTidying } from './details.ts'
+import { useSeriesNames, useTidying } from './details.ts'
 import { logNews } from './logFile.ts'
 import { AddPanel } from './panels/AddPanel.tsx'
 import { BookPanel } from './panels/BookPanel.tsx'
@@ -51,6 +51,7 @@ function Home() {
   const [freshId, setFreshId] = useState<string | null>(null)
   const [light, setLight] = useState<Light>(lightNow())
   const tidying = useTidying()
+  useSeriesNames()
 
   useEffect(() => {
     document.title = lib.name

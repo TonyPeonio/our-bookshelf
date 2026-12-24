@@ -7,6 +7,7 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **See who has read what.** A finished book gets a small ribbon peeking out under its spine, one colour for each of you.
 - **Scan barcodes** with a phone camera, one book after another. Photos and typed ISBNs work too.
 - **Add a whole series at once** from any one of its books, if you've read them all and don't want to scan each one.
+- **Authors and series stand together,** each series in reading order.
 - **Count how often you've read a book,** and line the shelf up by it.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
@@ -66,6 +67,12 @@ Open a book and press **Add the whole series**, or press **Whole series** next t
 
 The lists come from [Wikidata](https://www.wikidata.org) and [Open Library](https://openlibrary.org), which volunteers write, so now and then one is missing or has a gap. Then you can pick from the author's other books instead.
 
+## How the books stand
+
+An author's books stand together, and a series stands in reading order. **Newest first** works that way too: a new book brings the rest of its author's books to the front with it. Only **By title** goes strictly by title, and **By when we read it** by date.
+
+Books that don't say which series they are in are looked up quietly, by author, in the same two places. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
+
 ## How often you've read a book
 
 A book you have read says **Read once**, with buttons to change it. If you mark it as **Reading** again and finish it, that is one more. A book log counts too, if it has a column for it or the same book with different dates. To see your most read books first, arrange the shelf **By times I've read it**.
@@ -82,7 +89,7 @@ Both are under the shelf's name.
 
 - Book details and covers come from [Open Library](https://openlibrary.org), authors' countries from [Wikidata](https://www.wikidata.org), and series from both. The shapes on the map are from [Natural Earth](https://www.naturalearthdata.com).
 - One shelf, for two people.
-- Your books are only ever with that small program and on your own devices. Open Library sees the titles and barcodes that are looked up, and Wikidata the names of the authors.
+- Your books are only ever with that small program and on your own devices. Open Library sees the titles, authors and barcodes that are looked up, and Wikidata the names of the authors.
 
 ## For developers
 

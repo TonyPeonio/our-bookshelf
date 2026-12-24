@@ -48,6 +48,20 @@ export function surname(authors: string): string {
   return first.match(/(?:(?<=\s)(?:le|la|de|du|des|di|da|del|della|dos|van|von|der|den|ter|ten)\s+)*\S+$/i)?.[0] ?? ''
 }
 
+/** One key for one person, however the first names are written: "J.K. Rowling", "JK Rowling" and "J. K. Rowling". */
+export function personKey(authors: string): string {
+  const words = plain((authors.split(/\s*[,;&]\s*/)[0] ?? '').replace(SUFFIX, '')).split(' ')
+  const last = words.pop()!
+  const name = words.findIndex((w) => w.length > 1)
+  return `${last} ${name === 0 ? words[0] : words.slice(0, name < 0 ? undefined : name).join('')}`.trim()
+}
+/** Everyone who wrote it. */
+export const peopleKeys = (authors: string): string[] => authors.split(/\s*[,;&]\s*|\s+and\s+/i).filter(Boolean).map(personKey)
+
+/** "The Stormlight Archive" and "Stormlight Archive Series" are one series. */
+export const seriesKey = (name: string) => plain(name).replace(/^(the|a|an) /, '').replace(/ (series|saga|trilogy|cycle|duology|duet)$/, '')
+export const sameSeries = (a?: string | null, b?: string | null) => !!a && !!b && seriesKey(a) === seriesKey(b)
+
 export interface Matchable {
   id: string
   title: string

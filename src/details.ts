@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
+import { hash } from '../shared/match.ts'
 import type { Book } from '../shared/types.ts'
+import { firstAuthor } from './home/authors.ts'
 import { coverSrc, readable } from './home/covers.ts'
+import { saveAsked, savedAsked } from './home/drawer.ts'
 import { findDetails } from './home/lookup.ts'
+import { nameSeries } from './home/series.ts'
 import { clothFromPixels } from './shelf/palette.ts'
 import { getLibrary, save, useStore } from './store.ts'
 
@@ -64,6 +68,53 @@ async function tidy(say: (left: number) => void) {
     busy = false
     say(0)
   }
+}
+
+/* ---------- Which series they are in, so that they can stand together ---------- */
+
+const AUTHORS_AT_ONCE = 20
+const askedAs = (b: Book) => hash(b.title + '\n' + b.authors).toString(36)
+let asked: Set<string> | null = null
+let naming = false
+let restUntil = 0
+
+/** An empty name is one that a reader took out on purpose. */
+const unnamed = () => {
+  asked ??= savedAsked()
+  return (getLibrary()?.books ?? []).filter((b) => (b.series === null || (b.series && !b.seriesNo)) && firstAuthor(b.authors) && !asked!.has(askedAs(b)))
+}
+
+async function nameThem() {
+  naming = true
+  try {
+    for (let books = unnamed(); books.length; books = unnamed()) {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return
+      const authors = [...new Set(books.map((b) => firstAuthor(b.authors)))].slice(0, AUTHORS_AT_ONCE)
+      const these = books.filter((b) => authors.includes(firstAuthor(b.authors)))
+      const answer = await nameSeries(authors, getLibrary()?.books ?? [])
+      // Signed out while they were looking.
+      if (!getLibrary()) return
+      if (!answer?.sure) restUntil = Date.now() + 10 * 60000
+      if (answer && Object.keys(answer.of).length) save({ do: 'inSeries', of: answer.of }, false)
+      if (!answer?.sure) return
+      these.forEach((b) => asked!.add(askedAs(b)))
+      saveAsked(asked!)
+      await pause(1500)
+    }
+  } finally {
+    naming = false
+  }
+}
+
+/** Quietly finds out which series books belong to, for the ones that don't say. */
+export function useSeriesNames() {
+  const books = useStore((s) => s.lib?.books)
+  const offline = useStore((s) => s.offline)
+  useEffect(() => {
+    if (offline || naming || Date.now() < restUntil || !unnamed().length) return
+    const timer = setTimeout(() => !naming && void nameThem(), 500)
+    return () => clearTimeout(timer)
+  }, [books, offline])
 }
 
 export function useTidying(): number {

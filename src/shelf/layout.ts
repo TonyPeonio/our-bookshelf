@@ -1,8 +1,9 @@
 import { countryName } from '../../shared/countries.ts'
-import { hash, surname } from '../../shared/match.ts'
+import { hash } from '../../shared/match.ts'
 import { hasRead, sayTimes, timesRead, type ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
 import { clothFor, clothOrder } from './palette.ts'
+import { byAuthor, groupBy, inOrder, mostCommon, newestTogether, places, sortTitle } from './together.ts'
 
 export const ARRANGE = {
   newest: 'Newest first',
@@ -56,58 +57,61 @@ export function filterBooks(books: BookView[], f: Filter): BookView[] {
   })
 }
 
-const shelvedAs = (b: BookView) => fold(surname(b.authors))
-const sortTitle = (t: string) => fold(t).replace(/^(the|a|an) /, '')
 const letter = (s: string) => (/^[a-z]/.test(s) ? s[0].toUpperCase() : '#')
 const lastRead = (b: BookView) => [b.by[1], b.by[2]].map((r) => (hasRead(r) ? (r!.finishedOn ?? '') : '')).sort().at(-1)!
 const readByAny = (b: BookView) => hasRead(b.by[1]) || hasRead(b.by[2])
-const seriesPlace = (b: BookView) => Number(b.seriesNo) || 0
 
 export interface Group {
   label: string | null
   books: BookView[]
 }
 
-/** `me` is whoever is looking, for the arrangement that counts how often they've read each book. */
+/**
+ * Authors and series stay together, except where the point is something else: the alphabet, or the days you finished them.
+ * `me` is whoever is looking, for the arrangement that counts how often they've read each book.
+ */
 export function arrangeBooks(books: BookView[], how: Arrange, me: ReaderId | null = null): Group[] {
-  const byAuthor = (a: BookView, b: BookView) =>
-    shelvedAs(a).localeCompare(shelvedAs(b)) || (a.series ?? '').localeCompare(b.series ?? '') || seriesPlace(a) - seriesPlace(b) ||
-    sortTitle(a.title).localeCompare(sortTitle(b.title))
-  const group = (sorted: BookView[], label: (b: BookView) => string) => {
-    const out = new Map<string, BookView[]>()
-    for (const b of sorted) out.set(label(b), [...(out.get(label(b)) ?? []), b])
-    return [...out].map(([l, list]) => ({ label: l, books: list }))
-  }
-  const list = [...books]
+  const group = (sorted: BookView[], label: (b: BookView) => string) => [...groupBy(sorted, label)].map(([l, some]) => ({ label: l, books: some }))
+  const at = places(books)
+  const authors = byAuthor(at)
+  const list = [...books].sort(authors)
   switch (how) {
     case 'newest':
-      return [{ label: null, books: list.sort((a, b) => b.addedAt - a.addedAt) }]
+      return [{ label: null, books: newestTogether(books) }]
     case 'author':
-      return group(list.sort(byAuthor), (b) => (b.authors ? letter(shelvedAs(b)) : 'Unknown'))
+      return group(list, (b) => (at.get(b.id)!.author ? letter(at.get(b.id)!.filed) : 'Unknown'))
     case 'title':
-      return group(list.sort((a, b) => sortTitle(a.title).localeCompare(sortTitle(b.title))), (b) => letter(sortTitle(b.title)))
+      return group(list.sort((a, b) => inOrder(sortTitle(a.title), sortTitle(b.title))), (b) => letter(sortTitle(b.title)))
     case 'colour':
-      return [{ label: null, books: list.sort((a, b) => clothOrder(clothFor(a)) - clothOrder(clothFor(b)) || byAuthor(a, b)) }]
+      return [{ label: null, books: list.sort((a, b) => clothOrder(clothFor(a)) - clothOrder(clothFor(b))) }]
     case 'genre': {
-      const groups = group(list.sort(byAuthor), (b) => b.genre ?? 'Everything else')
+      // Not everyone gives every book of a series the same genre. It goes where most of it belongs.
+      const of = new Map([...groupBy(list, (b) => at.get(b.id)!.series)].map(([s, some]) => [s, s && mostCommon(some.flatMap((b) => b.genre ?? []))]))
+      const groups = group(list, (b) => of.get(at.get(b.id)!.series) || b.genre || 'Everything else')
       return groups.sort((a, b) => Number(a.label === 'Everything else') - Number(b.label === 'Everything else') || a.label!.localeCompare(b.label!))
     }
     case 'series': {
       const [some, none] = [list.filter((b) => b.series), list.filter((b) => !b.series)]
-      some.sort((a, b) => a.series!.localeCompare(b.series!) || seriesPlace(a) - seriesPlace(b))
-      return [...group(some, (b) => b.series!), ...(none.length ? [{ label: 'On their own', books: none.sort(byAuthor) }] : [])]
+      // By the alphabet, except that an author's other series come along with their first.
+      const all = [...groupBy(some, (b) => at.get(b.id)!.series).values()]
+      const first = new Map([...groupBy(some, (b) => at.get(b.id)!.author)].map(([who, own]) => [who, at.get(own[0].id)!.series]))
+      const who = (own: BookView[]) => at.get(own[0].id)!.author
+      return [
+        ...all.sort((a, b) => inOrder(first.get(who(a))!, first.get(who(b))!)).map((own) => ({ label: mostCommon(own.map((b) => b.series!))!, books: own })),
+        ...(none.length ? [{ label: 'On their own', books: none }] : []),
+      ]
     }
     case 'finished': {
       const [read, not] = [list.filter(readByAny), list.filter((b) => !readByAny(b))]
       read.sort((a, b) => lastRead(b).localeCompare(lastRead(a)))
       return [
         ...group(read, (b) => lastRead(b).slice(0, 4) || 'Some time ago'),
-        ...(not.length ? [{ label: 'Still to come', books: not.sort(byAuthor) }] : []),
+        ...(not.length ? [{ label: 'Still to come', books: not }] : []),
       ]
     }
     case 'times': {
       const mine = (b: BookView) => timesRead(b.by[me ?? 1])
-      return group(list.sort((a, b) => mine(b) - mine(a) || byAuthor(a, b)), (b) => (mine(b) ? `Read ${sayTimes(mine(b))}` : 'Not read yet'))
+      return group(list.sort((a, b) => mine(b) - mine(a)), (b) => (mine(b) ? `Read ${sayTimes(mine(b))}` : 'Not read yet'))
     }
   }
 }

@@ -1,4 +1,4 @@
-import { plain, ShelfIndex, splitSeries, titleKeys } from '../../shared/match.ts'
+import { authorKey, plain, sameSeries, ShelfIndex, splitSeries, titleKeys } from '../../shared/match.ts'
 import type { Book, FoundBook } from '../../shared/types.ts'
 import { ask, firstAuthor, spellings } from './authors.ts'
 import { DOC_FIELDS, fromDoc, getJson, NO_ANSWER, OL, type OlDoc } from './lookup.ts'
@@ -12,9 +12,9 @@ export interface Series {
   /** In reading order. */
   books: SeriesBook[]
 }
-interface Listed {
+interface Listed<B = FoundBook> {
   name: string
-  books: FoundBook[]
+  books: B[]
 }
 export interface SeriesAnswer {
   /** The series this book is in, likeliest first. Red Rising is in a saga and also in a trilogy. */
@@ -31,7 +31,7 @@ export interface OlSeriesDoc extends OlDoc {
   series_position?: string[]
   language?: string[]
 }
-export type WikiPart = Partial<Record<'s' | 'series' | 'part' | 'title' | 'no' | 'year', { value: string }>>
+export type WikiPart = Partial<Record<'name' | 's' | 'series' | 'part' | 'title' | 'no' | 'year', { value: string }>>
 
 const FIELDS = `${DOC_FIELDS},series_key,series_name,series_position,language`
 /** Several books bound as one, or one book cut into several. */
@@ -43,10 +43,10 @@ const quoted = (s: string) => `"${s.replace(/["\\]/g, ' ').trim()}"`
 const search = (q: string, limit: number) =>
   getJson<{ docs: OlSeriesDoc[] }>(`${OL}/search.json?q=${encodeURIComponent(q)}&limit=${limit}&sort=editions&fields=${FIELDS}`)
 
-/** Every book by someone that is part of a series, and where it comes in it. */
-export const partsQuestion = (author: string) => `SELECT ?s ?series ?part ?title ?no (MIN(YEAR(?day)) AS ?year) WHERE {
+/** Every book by these people that is part of a series, and where it comes in it. */
+export const partsQuestion = (authors: string[]) => `SELECT ?name ?s ?series ?part ?title ?no (MIN(YEAR(?day)) AS ?year) WHERE {
   hint:Query hint:optimizer "None" .
-  VALUES ?name { ${spellings(author).flatMap((n) => ['en', 'mul'].map((l) => `${JSON.stringify(n)}@${l}`)).join(' ')} }
+  VALUES ?name { ${authors.flatMap(spellings).flatMap((n) => ['en', 'mul'].map((l) => `${JSON.stringify(n)}@${l}`)).join(' ')} }
   VALUES ?is { rdfs:label skos:altLabel }
   ?who ?is ?name . ?part wdt:P50 ?who ; p:P179 ?in . ?in ps:P179 ?s .
   OPTIONAL { ?in pq:P1545 ?no }
@@ -54,12 +54,10 @@ export const partsQuestion = (author: string) => `SELECT ?s ?series ?part ?title
   ?s rdfs:label ?series . FILTER(LANG(?series) IN ("en", "mul"))
   ?part rdfs:label ?title . FILTER(LANG(?title) IN ("en", "mul"))
   FILTER NOT EXISTS { ?smaller wdt:P179 ?part }
-} GROUP BY ?s ?series ?part ?title ?no LIMIT 1500`
+} GROUP BY ?name ?s ?series ?part ?title ?no LIMIT ${1500 + 300 * authors.length}`
 
 /** "2" and "2.5" are places in a series. "1-4" is a boxed set. */
 const place = (no?: string | null): string | null => no?.trim().match(/^\d{1,3}(\.\d+)?$/)?.[0].replace(/^0+(?=\d)/, '') ?? null
-const seriesKey = (name: string) => plain(name).replace(/^(the|a|an) /, '').replace(/ (series|saga|trilogy|cycle|duology|duet)$/, '')
-export const sameSeries = (a?: string | null, b?: string | null) => !!a && !!b && seriesKey(a) === seriesKey(b)
 /** "Mistborn: The Final Empire" and "The Dark Tower II: The Drawing of the Three" have shorter names, once you know the series. */
 const withoutSeries = (title: string, series: string) => {
   const [first, ...rest] = title.split(/:\s+/)
@@ -107,19 +105,23 @@ function once(books: FoundBook[]): FoundBook[] {
   return [...out.values()]
 }
 
+const beforeSubtitle = (title: string) => splitSeries(title).title.split(/\s*:\s+/)[0]
+
 /** A series that nobody has written down, but that the titles give away: "He Who Fights with Monsters 9". */
-function fromTitles(book: Member, others: FoundBook[]): Listed[] {
-  const base = splitSeries(book.title).title.split(/\s*:\s+/)[0]
-  for (const name of [book.series, base]) {
+function fromTitles<B extends Pick<FoundBook, 'title' | 'series' | 'seriesNo'>>(book: Member, others: B[]): Listed<B>[] {
+  const base = beforeSubtitle(book.title)
+  for (const name of [book.series, base, base.replace(/,?\s+((book|volume|vol\.?)\s+)?\d{1,2}$/i, '')]) {
     if (!name) continue
-    const books = others.flatMap((b) => {
+    const numbered = others.flatMap((b) => {
       if (b.seriesNo && sameSeries(b.series, name)) return [b]
-      const title = plain(b.title)
-      if (!title.startsWith(plain(name))) return []
-      const rest = title.slice(plain(name).length)
-      const no = rest ? place(rest.replace(/^ (book |volume |vol )?/, '')) : '1'
+      const no = [b.title, beforeSubtitle(b.title)].map((t) => (plain(t).startsWith(plain(name) + ' ') ? place(plain(t).slice(plain(name).length).replace(/^ (book |volume |vol )?/, '')) : null)).find(Boolean)
       return no ? [{ ...b, seriesNo: no }] : []
     })
+    if (!numbered.length) continue
+    // The first one seldom says that it is. When several could be it, only the one with just that name is.
+    const called = others.filter((b) => plain(beforeSubtitle(b.title)) === plain(name) && !(b.seriesNo && sameSeries(b.series, name)))
+    const first = numbered.some((b) => b.seriesNo === '1') ? [] : called.length === 1 ? called : called.filter((b) => plain(b.title) === plain(name))
+    const books = [...first.map((b) => ({ ...b, seriesNo: '1' })), ...numbered]
     if (books.length > 1) return [{ name, books }]
   }
   return []
@@ -139,17 +141,14 @@ function lay(books: FoundBook[]): SeriesBook[] {
   })
 }
 
-/** Puts together what Wikidata and Open Library say about the series a book is in. `alias` is another title it goes by. */
-export function sortOut(
-  book: Member,
-  wiki: WikiPart[],
-  shelves: { name: string; docs: { doc: OlSeriesDoc; no?: string }[] }[],
-  byAuthor: OlSeriesDoc[],
-  alias = book.title,
-): SeriesAnswer {
-  const author = firstAuthor(book.authors)
-  const called = indexOf([book, { title: alias, authors: book.authors }])
+/** A series as Open Library has it. */
+interface OlSeries {
+  name: string
+  docs: { doc: OlSeriesDoc; no?: string }[]
+}
 
+/** Puts together what Wikidata and Open Library say about the series someone wrote. */
+function everySeries(author: string, wiki: WikiPart[], shelves: OlSeries[]): Listed[] {
   const fromWiki = new Map<string, Listed>()
   for (const r of wiki) {
     if (!r.s || !r.series || !r.title || !oneBook({ title: r.title.value })) continue
@@ -176,16 +175,24 @@ export function sortOut(
     if (twin) twin.books = blend(twin.books, books)
     else all.push({ name, books })
   }
+  return all
+}
+const numbered = (s: Listed) => s.books.filter((b) => b.seriesNo).length
+/** A film and its soundtrack can be a series too. */
+const real = (s: Listed, _: number, list: Listed[]) => numbered(s) > 0 || !list.some(numbered)
+const tidyName = (name: string) => name.replace(/\s+series$/i, '')
 
+/** The series a book is in. `alias` is another title it goes by. */
+export function sortOut(book: Member, wiki: WikiPart[], shelves: OlSeries[], byAuthor: OlSeriesDoc[], alias = book.title): SeriesAnswer {
+  const called = indexOf([book, { title: alias, authors: book.authors }])
+  const all = everySeries(firstAuthor(book.authors), wiki, shelves)
   const others = once(byAuthor.filter((d) => oneBook(d) && (!d.language || d.language.includes('eng'))).map((d) => ({ ...asBook(d), ...splitSeries(d.title) })))
   const mine = all.filter((s) => s.books.length > 1 && (s.books.some((b) => called.find(b)) || sameSeries(s.name, book.series)))
   const known = byAuthor.filter(oneBook).map(asBook)
-  const numbered = (s: Listed) => s.books.filter((b) => b.seriesNo).length
   const series = (mine.length ? mine : fromTitles(book, others))
-    // A film and its soundtrack can be a series too.
-    .filter((s, _, list) => numbered(s) || !list.some(numbered))
+    .filter(real)
     .map((s): Series => {
-      const name = s.name.replace(/\s+series$/i, '')
+      const name = tidyName(s.name)
       const books = lay(s.books)
       // Covers and dates come from the author's other books, but not the books themselves.
       return { name, books: blend(books, known, false).slice(0, books.length).map((b, i) => ({ ...b, series: name, main: books[i].main })) }
@@ -194,8 +201,10 @@ export function sortOut(
   return { series, others }
 }
 
+type Shelved = Pick<Book, 'id' | 'title' | 'authors' | 'isbn' | 'series' | 'seriesNo'>
+
 /** Which books of a series are on the shelf already, by the place in the list. */
-export function onShelf(list: FoundBook[], name: string | null, shelf: Pick<Book, 'id' | 'title' | 'authors' | 'isbn' | 'series' | 'seriesNo'>[]): (string | null)[] {
+export function onShelf(list: FoundBook[], name: string | null, shelf: Shelved[]): (string | null)[] {
   const index = new ShelfIndex(shelf)
   if (name) {
     for (const b of shelf) {
@@ -208,6 +217,60 @@ export function onShelf(list: FoundBook[], name: string | null, shelf: Pick<Book
   const left = shelf.filter((b) => name && place(b.seriesNo) && sameSeries(b.series, name) && !found.includes(b.id))
   return list.map((b, i) => found[i] ?? left.find((s) => b.seriesNo && place(s.seriesNo) === b.seriesNo)?.id ?? null)
 }
+
+/* ---------- Books that don't say which series they are in ---------- */
+
+export type InSeries = Record<string, { series: string; seriesNo: string | null }>
+
+/** Works out the series of one author's books on the shelf. */
+export function whichSeries(author: string, shelf: Shelved[], wiki: WikiPart[], shelves: OlSeries[]): InSeries {
+  const found = new Map<string, { name: string; no: string | null; size: number }[]>()
+  for (const s of everySeries(author, wiki, shelves).filter((x) => x.books.length > 1 && numbered(x))) {
+    onShelf(s.books, s.name, shelf).forEach((id, i) => id && found.set(id, [...(found.get(id) ?? []), { name: tidyName(s.name), no: s.books[i].seriesNo ?? null, size: numbered(s) }]))
+  }
+  const known = shelf.filter((b) => b.series)
+  const out: InSeries = {}
+  for (const b of shelf) {
+    const all = found.get(b.id) ?? []
+    for (const s of fromTitles(b, shelf)) all.push({ name: s.name, no: s.books.find((x) => x.id === b.id)?.seriesNo ?? null, size: 0 })
+    // What the shelf already calls it wins. After that, a place in the series says more than being near it, and a saga more than a trilogy.
+    const said = (x: { name: string }) => known.find((k) => sameSeries(k.series, x.name))?.series
+    const best = all.sort((x, y) => Number(!!said(y)) - Number(!!said(x)) || Number(!!y.no) - Number(!!x.no) || y.size - x.size)[0]
+    if (b.series) {
+      const no = all.find((x) => sameSeries(x.name, b.series))?.no
+      if (!b.seriesNo && no) out[b.id] = { series: b.series, seriesNo: no }
+    } else if (best) out[b.id] = { series: said(best) ?? best.name, seriesNo: best.no }
+  }
+  return out
+}
+
+/** Asks about the books of several authors at once. `sure` is false when only one of the two answered, undefined when neither did. */
+export async function nameSeries(authors: string[], shelf: Shelved[]): Promise<{ of: InSeries; sure: boolean } | undefined> {
+  const [wiki, ol] = await Promise.all([
+    ask<WikiPart>(partsQuestion(authors)),
+    search(`series_key:* AND author:(${authors.flatMap(spellings).map(quoted).join(' OR ')})`, 1000),
+  ])
+  if (!wiki && !ol) return undefined
+  const of: InSeries = {}
+  for (const author of authors) {
+    const names = spellings(author)
+    const shelves = new Map<string, OlSeries>()
+    for (const doc of ol?.docs ?? []) {
+      if (!doc.author_name?.some((n) => authorKey(n) === authorKey(author))) continue
+      doc.series_key?.forEach((k, i) => {
+        if (!doc.series_name?.[i]) return
+        const s = shelves.get(k) ?? { name: doc.series_name[i], docs: [] }
+        shelves.set(k, s)
+        s.docs.push({ doc, no: doc.series_position?.[i] })
+      })
+    }
+    const mine = shelf.filter((b) => firstAuthor(b.authors) === author)
+    Object.assign(of, whichSeries(author, mine, (wiki ?? []).filter((r) => names.includes(r.name?.value ?? '')), [...shelves.values()]))
+  }
+  return { of, sure: !!wiki && !!ol }
+}
+
+/* ---------- The whole series of one book ---------- */
 
 const kept = new Map<string, Promise<SeriesAnswer>>()
 
@@ -225,7 +288,7 @@ async function look(book: Member): Promise<SeriesAnswer> {
   const title = splitSeries(book.title).title.split(/\s*[:(]/)[0]
   const by = author && `author:(${spellings(author).map(quoted).join(' OR ')})`
   const [wiki, byAuthor, byTitle] = await Promise.all([
-    author ? ask<WikiPart>(partsQuestion(author)) : [],
+    author ? ask<WikiPart>(partsQuestion([author])) : [],
     author ? search(by, 100) : null,
     search(`title:${quoted(title)} ${by}`.trim(), 10),
   ])

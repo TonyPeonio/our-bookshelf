@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { sameSeries } from '../../shared/match.ts'
 import { hasRead, type FoundBook, type Reader, type ReaderId } from '../../shared/types.ts'
 import { Button, Panel, Tick } from '../bits.tsx'
-import { findSeries, onShelf, sameSeries, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
+import { findSeries, onShelf, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
 import { addSeries, complain, toast, type BookView } from '../store.ts'
 
 const some = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`

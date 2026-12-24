@@ -35,12 +35,11 @@ export const demoSetup = {
   readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'honey', charm: 'moon' }],
 }
 
-/** Puts up the sample shelf, with an invite of its own. */
-export function fillShelf(home) {
-  const changes = [
-    { do: 'setUp', ...demoSetup },
-    ...[1, 2].map((reader) => ({ do: 'import', id: 'demo-' + reader, at: Date.now() - 9e8, by: reader, items: demoItems(reader) })),
-  ]
+const samples = () => [1, 2].map((reader) => ({ do: 'import', id: 'demo-' + reader, at: Date.now() - 9e8, by: reader, items: demoItems(reader) }))
+
+/** Puts up the sample shelf, or one with books of your choosing, with an invite of its own. */
+export function fillShelf(home, books = samples()) {
+  const changes = [{ do: 'setUp', ...demoSetup }, ...books]
   home.files.set('key', 'shelf_' + 'sample'.repeat(6).slice(0, 32))
   home.shelf = pack({ ...changes.reduce((file, c) => act(file, c).file, null), rev: 1 })
 }

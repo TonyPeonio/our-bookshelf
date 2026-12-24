@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hasRead, type Reader } from '../../shared/types.ts'
 import { Choice, Panel } from '../bits.tsx'
 import { Peek, usePeek } from '../shelf/Peek.tsx'
+import { authorsTogether } from '../shelf/together.ts'
 import type { BookView } from '../store.ts'
 import { Covers } from './Covers.tsx'
 import { whenRead, whenWritten, type Bar, type Entry, type Whose } from './times.ts'
@@ -98,7 +99,7 @@ export function Timeline({ books: all, readers, onOpen, onClose }: { books: Book
         {undated.length > 0 && (
           <section>
             <h3>{look === 'read' ? 'Some day' : 'Who knows when'} <small>{books(undated.length)} without a {look === 'read' ? 'date' : 'year'}</small></h3>
-            <div className="time-row"><h4 aria-hidden="true">?</h4><Covers list={undated.map((book) => ({ book, by: readBy(book) }))} readers={readers} onOpen={onOpen} /></div>
+            <div className="time-row"><h4 aria-hidden="true">?</h4><Covers list={authorsTogether(undated).map((book) => ({ book, by: readBy(book) }))} readers={readers} onOpen={onOpen} /></div>
           </section>
         )}
         {!count && !undated.length && !now.length && <p className="soft">Nothing here yet. Books turn up as soon as {look === 'read' ? 'one of you finishes one' : 'there are some on the shelf'}.</p>}

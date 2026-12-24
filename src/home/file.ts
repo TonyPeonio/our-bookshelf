@@ -2,6 +2,7 @@ import { toIsbn13 } from '../../shared/isbn.ts'
 import { fingerprint, mergeReading, planImport } from '../../shared/plan.ts'
 import type { Book, FoundBook, ImportItem, Reader, ReaderId, Reading, ReadingFields, Source } from '../../shared/types.ts'
 import { safeCoverUrl } from './covers.ts'
+import type { InSeries } from './series.ts'
 
 /** A book as it is saved. Books taken off the shelf stay in the file, so they can be put back. */
 export interface StoredBook extends Book {
@@ -36,6 +37,7 @@ export type Change =
   | { do: 'edit'; id: string; edit: Partial<Book> }
   | { do: 'found'; id: string; at: number; more: FoundBook | null }
   | { do: 'countries'; of: Record<string, string> }
+  | { do: 'inSeries'; of: InSeries }
   | { do: 'remove'; id: string; at: number }
   | { do: 'putBack'; id: string }
   | { do: 'home'; id: string; home: boolean }
@@ -161,6 +163,11 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
       return swap(c.id, (b) => ({ ...(c.more ? fillIn(b, c.more) : b), lookedUpAt: c.at }))
     case 'countries':
       return [{ ...f, books: f.books.map((b) => (!b.country && c.of[b.id] ? { ...b, country: c.of[b.id] } : b)) }]
+    case 'inSeries': {
+      const said = (b: StoredBook, s?: InSeries[string]) =>
+        !s || (b.series !== null && (b.series !== s.series || b.seriesNo)) ? b : { ...b, series: s.series, seriesNo: b.seriesNo ?? s.seriesNo }
+      return [{ ...f, books: f.books.map((b) => said(b, c.of[b.id])) }]
+    }
     case 'remove':
       return swap(c.id, (b) => ({ ...b, removedAt: c.at }))
     case 'putBack':

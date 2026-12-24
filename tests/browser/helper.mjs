@@ -84,8 +84,9 @@ export async function openDevice(browser, shelf, { me, storage = {}, known = {},
     if (context.offline) return r.abort('internetdisconnected')
     const asked = new URLSearchParams(r.request().postData()).get('query')
     if (asked.includes('wdt:P179')) {
+      ;(context.askedSeries ??= []).push(asked)
       const parts = series.filter((s) => s.wiki !== false && asked.includes(`"${s.author}"@en`)).flatMap((s) => s.books.map(([no, title, year], i) =>
-        ({ s: { value: s.name }, series: { value: s.name }, part: { value: s.name + i }, title: { value: title }, ...(no && { no: { value: no } }), ...(year && { year: { value: String(year) } }) })))
+        ({ name: { value: s.author }, s: { value: s.name }, series: { value: s.name }, part: { value: s.name + i }, title: { value: title }, ...(no && { no: { value: no } }), ...(year && { year: { value: String(year) } }) })))
       return r.fulfill({ json: { results: { bindings: parts } }, headers: elsewhere })
     }
     ;(context.asked ??= []).push(asked)

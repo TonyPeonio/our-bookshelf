@@ -4,6 +4,7 @@ import { hasRead, type Reader } from '../../shared/types.ts'
 import { Choice, Panel, RibbonMark } from '../bits.tsx'
 import { AT_ONCE, firstAuthor, whereFrom } from '../home/authors.ts'
 import { Peek, type Box } from '../shelf/Peek.tsx'
+import { authorsTogether } from '../shelf/together.ts'
 import { getLibrary, save, useStore, type BookView } from '../store.ts'
 import { Covers } from './Covers.tsx'
 import { books, whoseOptions } from './Timeline.tsx'
@@ -196,7 +197,7 @@ export function WorldMap({ books: all, readers, onOpen, onClose }: { books: Book
           <h3 ref={heading} tabIndex={-1}>{nameOf(chosen!)} <small>{books(shown.length)}</small></h3>
           <button type="button" className="link" onClick={() => setChosen(null)}>Every country</button>
           {chosen === NOWHERE && <p className="soft">You can say where an author is from yourself, under Edit details.</p>}
-          <Covers list={shown.map((book) => ({ book, by: by(book) }))} readers={readers} onOpen={onOpen} />
+          <Covers list={authorsTogether(shown).map((book) => ({ book, by: by(book) }))} readers={readers} onOpen={onOpen} />
         </section>
       ) : (
         <ul className="countries">
