@@ -1,38 +1,13 @@
-// Serves the built site from a folder, the way GitHub Pages does, next to a pretend GitHub, and opens it in Edge or Chrome.
-import fs from 'node:fs'
-import http from 'node:http'
-import os from 'node:os'
+// Runs the real program with the built site, and opens it in Edge or Chrome.
 import path from 'node:path'
 import { chromium } from 'playwright-core'
-import { FakeGitHub, KEY } from '../github.ts'
+import { FROM_OUTSIDE, TestHome } from '../home.ts'
 
 const dist = path.join(import.meta.dirname, '../../dist')
-const FOLDER = '/our-bookshelf/'
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', wasm: 'application/wasm', woff2: 'font/woff2', woff: 'font/woff', webmanifest: 'application/manifest+json' }
 /** Set this to a folder to keep screenshots. */
 const PICTURES = process.env.SHELF_PICTURES
-export { KEY }
 
-export async function startShelf() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookshelf-test-'))
-  const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://x')
-    const file = path.join(dist, pathname.slice(FOLDER.length) || 'index.html')
-    if (!pathname.startsWith(FOLDER) || !file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end()
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(fs.readFileSync(file))
-  })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  return {
-    origin: `http://localhost:${server.address().port}${FOLDER}`,
-    github: new FakeGitHub(),
-    dir,
-    stop: async () => {
-      server.closeAllConnections()
-      server.close()
-      fs.rmSync(dir, { recursive: true, force: true })
-    },
-  }
-}
+export const startShelf = () => new TestHome().start(dist)
 
 export async function openBrowser(args = []) {
   for (const channel of ['chrome', 'msedge']) {
@@ -56,18 +31,21 @@ function openLibrary(url, known) {
   return { docs: q.startsWith('isbn:') ? [] : Object.values(known).map((b) => ({ title: b.title, author_name: [b.authors], number_of_pages_median: b.pages })) }
 }
 
-/** A phone or a laptop. With `me` it is already in, as that reader. */
-export async function openDevice(browser, shelf, { me, storage = {}, known = {}, ...options } = {}) {
-  const localStorage = Object.entries({ ...(me ? { 'shelf-key': KEY, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
-  const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: new URL(shelf.origin).origin, localStorage }] } })
-  const github = async (route) => {
-    if (context.offline || shelf.github.down === 'offline') return route.abort('internetdisconnected')
-    const r = route.request()
+/**
+ * A phone or a laptop. It is in the owner's own network, unless it comes from `outside`.
+ * With `me` it already knows which reader it belongs to.
+ */
+export async function openDevice(browser, shelf, { me, outside = false, storage = {}, known = {}, ...options } = {}) {
+  const localStorage = Object.entries({ ...(me ? { 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
+  const context = await browser.newContext({
+    ...options, storageState: { cookies: [], origins: [{ origin: new URL(shelf.origin).origin, localStorage }] },
+    ...(outside ? { extraHTTPHeaders: FROM_OUTSIDE } : {}),
+  })
+  await context.route(shelf.origin + 'api/**', async (route) => {
+    if (context.offline || context.homeAsleep) return route.abort('internetdisconnected')
     if (context.slow) await new Promise((done) => setTimeout(done, context.slow()))
-    const a = shelf.github.answer({ method: r.method(), url: r.url(), headers: r.headers(), body: r.postData() })
-    await route.fulfill(a).catch(() => {})
-  }
-  await context.route('https://api.github.com/**', github)
+    await route.continue().catch(() => {})
+  })
   const elsewhere = { 'access-control-allow-origin': '*' }
   await context.route('https://openlibrary.org/**', (r) =>
     context.offline ? r.abort('internetdisconnected') : r.fulfill({ json: openLibrary(new URL(r.request().url()), known), headers: elsewhere }))
@@ -82,15 +60,15 @@ export async function openDevice(browser, shelf, { me, storage = {}, known = {},
   page.troubles = []
   page.on('pageerror', (e) => page.troubles.push(String(e)))
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/status of (401|404|409|503|0)|ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(m.text())) page.troubles.push(m.text())
+    if (m.type() === 'error' && !/status of (401|404|409|422|0)|ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(m.text())) page.troubles.push(m.text())
   })
   return page
 }
 
-/** Waits until something has been saved on GitHub. */
+/** Waits until something has been saved. */
 export async function saved(shelf, test, what = 'a save') {
   for (let i = 0; i < 100; i++) {
-    if (test([...shelf.github.files.entries()].map(([, text]) => text).join('\n'))) return
+    if (test(shelf.shelf)) return
     await new Promise((r) => setTimeout(r, 50))
   }
   throw new Error(`Waited five seconds for ${what}.`)

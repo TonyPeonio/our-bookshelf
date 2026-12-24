@@ -1,7 +1,7 @@
 import type { Change } from './file.ts'
 import type { Copy } from './keeper.ts'
 
-/* What this device keeps for itself. Other sites on the same github.io address share the storage, so every name starts with "shelf-". */
+/* What this device keeps for itself. Every name starts with "shelf-". */
 
 const KEY = 'shelf-key'
 const ME = 'shelf-me'

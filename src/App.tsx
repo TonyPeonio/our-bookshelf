@@ -22,7 +22,7 @@ export function App() {
   const offline = useStore((s) => s.offline)
   return (
     <>
-      {phase === 'loading' && (offline ? <p className="quiet-page">You’re offline, and this device hasn’t saved the shelf yet. Come back when you have a connection.</p> : <p className="quiet-page">Lighting the lamp…</p>)}
+      {phase === 'loading' && (offline ? <p className="quiet-page">{navigator.onLine ? 'The shelf’s computer can’t be reached just now, and this device hasn’t saved the shelf yet. Is the computer on?' : 'You’re offline, and this device hasn’t saved the shelf yet. Come back when you have a connection.'}</p> : <p className="quiet-page">Lighting the lamp…</p>)}
       {phase === 'welcome' && <Welcome />}
       {phase === 'connect' && <Connect />}
       {phase === 'choose' && readers && <ChooseMe readers={readers} />}
@@ -51,9 +51,9 @@ function Home() {
   useEffect(() => {
     document.title = lib.name
   }, [lib.name])
-  // Tidies away the shortcut, and an invite link opened by someone already in.
+  // Tidies away the shortcut.
   useEffect(() => {
-    if (location.search || location.hash) history.replaceState(null, '', location.pathname)
+    if (location.search) history.replaceState(null, '', location.pathname)
   }, [])
   useEffect(() => {
     const look = () => {
@@ -171,7 +171,7 @@ function Home() {
 
       <p className="foot" role="status">
         {offline
-          ? 'You’re offline. Anything you change is kept on this device and saved later.'
+          ? `${navigator.onLine ? 'The shelf’s computer can’t be reached just now.' : 'You’re offline.'} Anything you change is kept on this device and saved later.`
           : trouble
           ? trouble
           : filtered && shown > 0

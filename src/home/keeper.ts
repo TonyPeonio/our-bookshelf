@@ -1,15 +1,14 @@
-import { act, pack, sayChanges, unpack, type Change, type Outcome, type ShelfFile } from './file.ts'
-import { Trouble, type Got } from './github.ts'
+import { act, pack, unpack, type Change, type Outcome, type ShelfFile } from './file.ts'
+import { Trouble, type Got } from './home.ts'
 
-export const SHELF = 'shelf.json'
 const SOON = 400
-/** Covers and spine colours arrive one by one. Saving them together keeps the history short. */
+/** Covers and spine colours arrive one by one. Saving them together saves a lot of trips. */
 const LATER = 20000
 const RETRY = 15000
 
 export interface Files {
-  read(path: string, etag?: string | null): Promise<Got | 'same' | null>
-  write(path: string, text: string, sha: string | null, message: string): Promise<{ sha: string } | 'moved'>
+  read(etag?: string | null): Promise<Got | 'same' | null>
+  write(text: string, sha: string | null): Promise<{ sha: string } | 'moved'>
 }
 export interface Copy {
   text: string
@@ -22,21 +21,21 @@ export interface Told {
   trouble(t: Trouble | null): void
   /** What still has to be saved, to keep safe on this device. */
   waiting(changes: Change[]): void
-  /** The newest copy that GitHub has too. */
+  /** The newest copy that is safely home. */
   copy(c: Copy): void
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * Keeps the shelf in step with the file on GitHub.
+ * Keeps the shelf in step with the file at home.
  * Changes show straight away and wait in line until they are saved. If the other reader saved first,
- * GitHub refuses, so we fetch their version, make our changes again on top of it, and save that.
+ * ours is turned down, so we fetch their version, make our changes again on top of it, and save that.
  */
 export class Keeper {
   private files: Files
   private told: Told
-  /** What GitHub has, as far as we know. */
+  /** What the shelf's home has, as far as we know. */
   private truth: ShelfFile | null = null
   private sha: string | null = null
   private etag: string | null = null
@@ -158,12 +157,12 @@ export class Keeper {
   }
 
   private async fetch(mustBeNew: boolean) {
-    const got = await this.files.read(SHELF, mustBeNew ? null : this.etag)
+    const got = await this.files.read(mustBeNew ? null : this.etag)
     const first = !this.looked
     this.looked = true
     if (got === 'same') return
     if (!got) {
-      if (this.truth) throw new Trouble('missing', 'The saved shelf can’t be found on GitHub. What you see here is this device’s copy.')
+      if (this.truth) throw new Trouble('missing', 'The saved shelf isn’t where it should be. What you see here is this device’s copy.')
       if (first) this.redraw()
       return
     }
@@ -172,7 +171,7 @@ export class Keeper {
       return
     }
     const file = unpack(got.text)
-    // Right after a save, GitHub sometimes still hands out the version before it.
+    // An answer that was asked for before our last save can arrive after it.
     if (!mustBeNew && this.truth && file.rev < this.truth.rev) return
     this.truth = file
     this.sha = got.sha
@@ -190,7 +189,7 @@ export class Keeper {
       if (next && next !== this.truth) {
         const file = { ...next, rev: (this.truth?.rev ?? 0) + 1 }
         const text = pack(file)
-        const saved = await this.files.write(SHELF, text, this.sha, sayChanges(batch))
+        const saved = await this.files.write(text, this.sha)
         if (saved === 'moved') {
           if (++tries > 8) throw new Trouble('busy', 'You’re both changing things at once. We’ll try again in a moment.')
           await pause(120 * tries + Math.random() * 200)

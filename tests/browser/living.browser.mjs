@@ -5,12 +5,12 @@ import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import readExcel from 'read-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { KEY, lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
+import { lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  fillShelf(shelf.github)
+  fillShelf(shelf.books)
   browser = await openBrowser()
   page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true })
   await page.goto(shelf.origin)
@@ -95,14 +95,13 @@ test('every screen passes an accessibility check, day and evening', async () => 
       await look(name)
       if (name === 'Settings') {
         await tab.getByRole('button', { name: 'Lost a phone?' }).click()
-        await look('new key')
+        await look('new invite')
       }
       await tab.keyboard.press('Escape')
     }
-    await tab.evaluate(() => localStorage.removeItem('shelf-key'))
-    await tab.reload()
-    await tab.getByRole('button', { name: 'Make the key' }).click()
-    await tab.evaluate(axe)
+    await tab.getByRole('button', { name: 'Settings' }).click()
+    await tab.getByRole('button', { name: 'Sign this device out' }).click()
+    await tab.getByText('Come on in').waitFor()
     await look('connect')
     await tab.context().close()
     return problems
@@ -110,52 +109,89 @@ test('every screen passes an accessibility check, day and evening', async () => 
   assert.deepEqual((await Promise.all([check('day', 1280), check('evening', 390)])).flat(), [])
 })
 
-test('the invite link lets another phone in, until the key changes', async () => {
+test('the invite lets a phone in from anywhere, until it is changed', async () => {
+  const invite = async () => {
+    await page.getByRole('button', { name: 'Copy invite link' }).click()
+    await page.getByText('Link copied').last().waitFor()
+    return page.evaluate(() => navigator.clipboard.readText())
+  }
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.locator('.invite img').waitFor()
   await picture(page, 'settings')
-  await page.getByRole('button', { name: 'Copy invite link' }).click()
-  await page.getByText('Invite link copied').waitFor()
-  const link = await page.evaluate(() => navigator.clipboard.readText())
-  await page.keyboard.press('Escape')
-  const phone = await openDevice(browser, shelf, { viewport: { width: 390, height: 844 } })
+  const link = await invite()
+  const phone = await openDevice(browser, shelf, { outside: true, viewport: { width: 390, height: 844 } })
+  await phone.goto(shelf.origin)
+  await phone.getByText('Come on in').waitFor()
+  await picture(phone, 'connect')
+  await phone.getByRole('button', { name: 'try again' }).click()
+  await phone.getByText('Come on in').waitFor()
   await phone.goto(link)
   await phone.getByText('Who’s this?').waitFor()
-  assert.equal(new URL(phone.url()).hash, '', 'the key does not stay in the address bar')
+  assert.equal(new URL(phone.url()).hash, '', 'the invite does not stay in the address bar')
   await phone.getByRole('button', { name: 'Rowan' }).click()
   await phone.locator('.spine').first().waitFor()
+  // Guests can pass the invite on, but not change it.
+  await phone.getByRole('button', { name: 'Settings' }).click()
+  await phone.getByRole('button', { name: 'Copy invite link' }).waitFor()
+  assert.equal(await phone.getByRole('button', { name: 'Lost a phone?' }).count(), 0)
+  await phone.keyboard.press('Escape')
+  const tablet = await openDevice(browser, shelf, { outside: true, me: 2 })
+  await tablet.goto(link)
+  await tablet.locator('.spine').first().waitFor()
 
-  // The old key is deleted on GitHub, and a new one takes its place.
-  const NEW = KEY + 'NEW'
-  await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Lost a phone?' }).click()
-  await picture(page, 'new-key')
-  shelf.github.keys = new Set([NEW])
-  await page.getByLabel('New key').fill(NEW)
-  await page.getByRole('button', { name: 'Use the new key' }).click()
-  await page.getByText('New key in place').waitFor()
+  await picture(page, 'new-invite')
+  await page.getByRole('button', { name: 'Make a new invite' }).click()
+  await page.getByText('New invite made').waitFor()
   await phone.reload()
-  await phone.getByText('The key to this shelf has changed.').waitFor()
+  await phone.getByText('The invite to this shelf has changed.').waitFor()
   assert.equal(await phone.locator('.spine').count(), 0)
   assert.equal(await phone.evaluate(() => localStorage.getItem('shelf-key')), null)
-  // The new invite works in that same tab, and on a device that still has the old key.
-  const again = link.replace(KEY, NEW)
+
+  // The new one works in that same tab, and on a device that still has the old one.
+  const again = await invite()
+  assert.notEqual(again, link)
   await phone.goto(again)
   await phone.getByText('Who’s this?').waitFor()
   await phone.context().close()
-  const tablet = await openDevice(browser, shelf, { me: 2 })
   await tablet.goto(again)
   await tablet.locator('.spine').first().waitFor()
-  for (let i = 0; i < 40 && (await tablet.evaluate(() => localStorage.getItem('shelf-key'))) !== NEW; i++) await tablet.waitForTimeout(50)
-  assert.deepEqual(await tablet.evaluate(() => [localStorage.getItem('shelf-key'), localStorage.getItem('shelf-me'), location.hash]), [NEW, '2', ''])
-  // One that doesn't fit changes nothing.
-  await tablet.goto(link.replace(KEY, KEY + 'WRONG'))
+  const kept = () => tablet.evaluate(() => localStorage.getItem('shelf-key'))
+  for (let i = 0; i < 60 && (await kept()) !== shelf.key; i++) await tablet.waitForTimeout(50)
+  assert.equal(await kept(), shelf.key)
+  // An old one changes nothing.
+  await tablet.goto(link)
   await tablet.locator('.spine').first().waitFor()
   await tablet.waitForTimeout(300)
-  assert.equal(await tablet.evaluate(() => localStorage.getItem('shelf-key')), NEW)
+  assert.equal(await kept(), shelf.key)
   await tablet.context().close()
-  shelf.github.keys.add(KEY)
   await page.keyboard.press('Escape')
+})
+
+test('when only your own devices can reach it, no invite is needed', async () => {
+  shelf.everywhere = false
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByText('Nobody outside your network can open it.').waitFor()
+  await picture(page, 'settings-own')
+  await page.getByRole('button', { name: 'Copy the link' }).click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shelf.origin)
+  await page.keyboard.press('Escape')
+  shelf.everywhere = true
+})
+
+test('the shelf still opens while its computer is off', async () => {
+  const tab = await openDevice(browser, shelf, { me: 1 })
+  await tab.goto(shelf.origin)
+  await tab.locator('.spine').first().waitFor()
+  await tab.waitForFunction(async () => !!(await caches.match('saved-shelf')))
+  tab.context().homeAsleep = true
+  await tab.reload()
+  await tab.getByText('The shelf’s computer can’t be reached just now.').waitFor()
+  assert.equal(await tab.locator('.spine').count(), 70)
+  tab.context().homeAsleep = false
+  await lookNow(tab)
+  await tab.getByText('The shelf’s computer can’t be reached').waitFor({ state: 'detached' })
+  await tab.context().close()
 })
 
 test('everything can be saved as a spreadsheet', async () => {
@@ -202,7 +238,7 @@ test('the shelf opens without a connection, and says so', async () => {
   assert.equal(await tab.locator('.reader-page').first().getByRole('button', { name: 'Reading', exact: true }).getAttribute('aria-pressed'), 'true')
   await tab.keyboard.press('Escape')
   const readingNow = (text) => text.split('\n').filter((l) => l.includes('"status":"reading"')).length
-  const before = readingNow(shelf.github.files.get('shelf.json'))
+  const before = readingNow(shelf.shelf)
   await visitor.goOffline(false)
   await lookNow(tab)
   await saved(shelf, (text) => readingNow(text) === before + 1, 'the change made offline')

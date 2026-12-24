@@ -18,22 +18,35 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 
 ## How it works
 
-The site is a set of plain files on [GitHub Pages](https://tonypeonio.github.io/our-bookshelf/). There is no server. The books are in one file, `shelf.json`, in a separate **private** GitHub repository, and the page reads and saves it directly.
+The shelf lives on a computer you own. A small program there hands out the site and keeps the books in one file. [Tailscale](https://tailscale.com) gives it a secure address, so phones can reach it and use their cameras to scan. There is no cloud service, and nothing to sign up for if you already use Tailscale.
 
-- Anyone can open the site, but it's an empty doorway without the key.
-- Changes show straight away and wait on the device until they are saved, so a bad signal doesn't matter.
-- If you both save at once, each change is made again on top of the newest version, so both are kept. If you both change the very same thing, such as the title of one book, the later one stays.
-- Every save is a commit, so the private repository keeps the whole history. To go back, open `shelf.json` there and look under **History**.
+- **Your own devices** just open it. Being in your Tailscale network is enough.
+- **Changes show straight away** and wait on the device until they are saved. The shelf opens and works while the computer is off or you have no signal.
+- **If you both save at once,** each change is made again on top of the newest version, so both are kept. If you both change the very same thing, such as the title of one book, the later one stays.
+- **Older versions are kept,** one for each day something changed, for the last ninety days.
 
-### Setting up, once
+### Setting up, on Windows
 
-1. Open the site and choose **Make the key**. It links to a GitHub form that is mostly filled in.
-2. Under **Repository access**, choose **Only select repositories** and pick the private repository with the books.
-3. Press **Generate token**, copy it, and paste it on the site.
+You need [Node.js](https://nodejs.org) 22.18 or newer, and Tailscale signed in with [HTTPS turned on](https://tailscale.com/docs/how-to/set-up-https-certificates). Then:
 
-The other reader doesn't need an account. Open **Settings** and have them point their phone at the square code. On a phone, choose **Add to Home Screen** from the browser's menu to install it. If the installed one asks for a key, paste the invite link there once.
+```powershell
+npm install
+npm run move-in
+```
 
-The invite has the key inside, so only share it with each other. If a phone is lost, **Settings**, then **Lost a phone?** explains how to swap the key.
+This makes a folder called `Our Bookshelf` in your user folder, starts the shelf now and whenever you sign in to Windows, and shows the address for your other devices. Run it again after changing the code. `npm run move-out` closes the shelf and leaves the books where they are.
+
+On a phone, choose **Add to Home Screen** from the browser's menu to install it.
+
+### Inviting someone outside your network
+
+[Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) can open the same address to the internet, so the other reader needs neither an account nor an app:
+
+```powershell
+tailscale funnel --bg 5280
+```
+
+Anyone can then reach the door, but only your own devices and people with the invite get past it. The invite is the square code under **Settings**. Share it only with each other. If a phone is lost, **Lost a phone?** makes a new one and shuts the old one out. If the installed app asks for an invite, paste the link there once.
 
 ## Bringing books in
 
@@ -49,7 +62,7 @@ The file is read on your own device. Only the books are sent to the shelf.
 
 Libby has no way for other apps to sign in, but it can export your history. In Libby: **Shelf**, **Timeline**, **Actions**, **Export Timeline**. Choose **Data** and paste the link, or choose **Spreadsheet** and drop in the file.
 
-For newer loans, export again in Libby. The link stays the same, so then you only press **Fetch**. Fetching takes about half a minute, because Libby won't answer a web page directly: a small job in the private repository asks for it.
+For newer loans, export again in Libby. The link stays the same, so then you only press **Fetch**.
 
 ### Kindle and Kindle Unlimited
 
@@ -60,21 +73,18 @@ It relies on the way Amazon's own page works, so it could stop working if Amazon
 ## Good to know
 
 - Book details and covers come from [Open Library](https://openlibrary.org).
-- One private repository is one shelf, for two people.
-- Your books are only ever in your private repository and on your own devices. Open Library sees the titles and barcodes that are looked up.
+- One home is one shelf, for two people.
+- Your books are only ever on that computer and your own devices. Open Library sees the titles and barcodes that are looked up.
+- The books are in `Our Bookshelf\books\shelf.json`. To go back, close the shelf with `npm run move-out`, copy a file from `older` over it, and run `npm run move-in`.
 
 ## For developers
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, then `npm install`.
-
 | Command | What it does |
 | --- | --- |
-| `npm run demo` | The site with 70 sample books and a pretend GitHub. Nothing is kept |
+| `npm run demo` | The site with 70 sample books, away from your own. Nothing is kept |
 | `npm run dev` | The site with your real books, on http://localhost:5178 |
-| `npm test` | Matching, imports, and keeping two devices in step |
+| `npm test` | Matching, imports, two devices in step, and who gets in |
 | `npm run test:browser` | Whole journeys in Chrome or Edge: scanning, imports, two devices, offline |
 | `npm run art` | Redraws the pixel art |
 
-React and Vite, with everything that reads and saves in `src/home`. A push to `main` runs every check and then publishes the files that passed.
-
-**To have a shelf of your own:** fork this, make a private repository from the files in `books-repo`, put its name in `src/home/github.ts`, and set Pages to publish from GitHub Actions.
+React and Vite. The program that keeps the books is `server/home.ts`, with nothing but Node.js itself. Everything in the page that reads and saves is in `src/home`.

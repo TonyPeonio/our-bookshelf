@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CHARMS, RIBBONS, type CharmName, type Reader, type RibbonColour } from '../../shared/types.ts'
 import { art, Button, Charm, ribbonStyle } from '../bits.tsx'
-import { BOOKS_REPO, newKeyUrl } from '../home/github.ts'
-import { chooseMe, connect, setUp, useStore } from '../store.ts'
+import { chooseMe, connect, knock, setUp, useStore } from '../store.ts'
 
 export type ReaderDraft = Omit<Reader, 'id'>
 
@@ -82,70 +81,40 @@ export function Welcome() {
   )
 }
 
-/** A box for a key. Whole invite links work too. */
-export function KeyForm({ label, button, start = '', onDone }: { label: string; button: string; start?: string; onDone?: () => void }) {
-  const [key, setKey] = useState(start)
+export function Connect() {
+  const trouble = useStore((s) => s.trouble)
+  const [invite, setInvite] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const go = async (k: string) => {
+  const attempt = async (go: () => Promise<unknown>) => {
     setBusy(true)
     setProblem('')
     try {
-      await connect(k)
-      onDone?.()
+      await go()
     } catch (err) {
       setProblem((err as Error).message)
     }
     setBusy(false)
   }
-  useEffect(() => void (start && go(start)), [])
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        void go(key)
-      }}
-    >
-      <label className="field">
-        <span>{label}</span>
-        <input type="password" value={key} autoComplete="off" spellCheck={false} placeholder="github_pat_…" onChange={(e) => setKey(e.target.value)} />
-      </label>
-      {problem && <p className="problem" role="alert">{problem}</p>}
-      <Button kind="main" type="submit" disabled={busy || !key.trim()}>{busy ? 'Opening…' : button}</Button>
-    </form>
-  )
-}
-
-export const KeySteps = () => (
-  <ol className="steps">
-    <li><a href={newKeyUrl()} target="_blank" rel="noreferrer">Open this form on GitHub</a>. Most of it is filled in already.</li>
-    <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b>{BOOKS_REPO.split('/')[1]}</b>.</li>
-    <li>Press <b>Generate token</b>, copy it, and paste it here.</li>
-  </ol>
-)
-
-export function Connect() {
-  const trouble = useStore((s) => s.trouble)
-  // An invite link carries the key after the #, which browsers never send to a website.
-  const [invited] = useState(() => new URLSearchParams(location.hash.slice(1)).get('key') ?? '')
-  const [first, setFirst] = useState(false)
-  useEffect(() => {
-    if (location.hash) history.replaceState(null, '', location.pathname)
-  }, [])
   return (
     <Room>
       <h1>Come on in</h1>
-      {trouble && <p className="problem" role="alert">{trouble}</p>}
-      {first ? (
-        <>
-          <p>The books live in your own private GitHub repository. The shelf needs a key to it, once.</p>
-          <KeySteps />
-        </>
-      ) : (
-        <p>This shelf belongs to two people. If you’re one of them, open the invite link, or point your phone at the square code under Settings on a device that’s already in.</p>
-      )}
-      <KeyForm label={first ? 'Key' : 'Or paste the invite link'} button="Open the door" start={invited} />
-      {!first && <p className="soft small">Putting up the shelf for the first time? <button type="button" className="link" onClick={() => setFirst(true)}>Make the key</button></p>}
+      {trouble && !problem && <p className="problem" role="alert">{trouble}</p>}
+      <p>This shelf belongs to two people. If you’re one of them, open the invite link, or point your phone at the square code under Settings on a device that’s already in.</p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void attempt(() => connect(invite))
+        }}
+      >
+        <label className="field">
+          <span>Or paste the invite link</span>
+          <input type="password" value={invite} autoComplete="off" spellCheck={false} onChange={(e) => setInvite(e.target.value)} />
+        </label>
+        {problem && <p className="problem" role="alert">{problem}</p>}
+        <Button kind="main" type="submit" disabled={busy || !invite.trim()}>{busy ? 'Opening…' : 'Open the door'}</Button>
+      </form>
+      <p className="soft small own-device">Your own phone or computer? Turn on Tailscale, then <button type="button" className="link" disabled={busy} onClick={() => void attempt(() => knock())}>try again</button>.</p>
     </Room>
   )
 }

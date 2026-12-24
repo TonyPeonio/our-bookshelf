@@ -9,7 +9,7 @@ import { openBrowser, openDevice, picture, startShelf } from './helper.mjs'
 let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  fillShelf(shelf.github)
+  fillShelf(shelf.books)
   browser = await openBrowser()
   page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] })
   await page.goto(shelf.origin)
@@ -114,18 +114,15 @@ const LIBBY = {
 }
 
 test('a Libby timeline link brings in loans', async () => {
-  // The part of the little GitHub job that fetches timelines.
-  const job = setInterval(() => {
-    const ask = shelf.github.files.get('libby/ask.json')
-    if (!ask) return
-    clearInterval(job)
-    shelf.github.save('libby/answer.json', JSON.stringify({ id: JSON.parse(ask).id, text: JSON.stringify(LIBBY) }))
-  }, 100)
+  shelf.timeline = async () => {
+    await new Promise((done) => setTimeout(done, 400))
+    return JSON.stringify(LIBBY)
+  }
   await bringIn('Libby')
   await picture(page, 'libby')
   await page.getByLabel('Timeline link').fill('https://share.libbyapp.com/data/0000/libbytimeline-all-loans.json')
   await page.getByRole('button', { name: 'Fetch' }).click()
-  await page.getByText('This takes about half a minute').waitFor()
+  await page.getByText('Asking Libby').waitFor()
   await page.getByText('1 book to add, 1 book you already have will be updated.').waitFor({ timeout: 20000 })
   await page.getByRole('button', { name: 'Bring in 2 books' }).click()
   await page.getByText('1 book joined the shelf').waitFor()

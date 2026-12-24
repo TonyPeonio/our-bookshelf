@@ -1,9 +1,9 @@
-// A shelf of 70 sample books. `npm run demo` opens it on this computer, next to a pretend GitHub.
+// A shelf of 70 sample books. `npm run demo` opens it on this computer, away from your own shelf.
 import fs from 'node:fs'
-import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
+import { openHome } from '../server/home.ts'
 import { act, pack } from '../src/home/file.ts'
-import { FakeGitHub, KEY } from './github.ts'
 
 const books = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'demo-books.json'), 'utf8'))
 const STATUS = { r: 'read', w: 'want', g: 'reading', s: 'stopped' }
@@ -29,29 +29,24 @@ export const demoSetup = {
   readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'honey', charm: 'moon' }],
 }
 
-/** Puts the sample shelf in a pretend GitHub. */
-export function fillShelf(github) {
+/** Puts the sample shelf in a folder. */
+export function fillShelf(folder) {
   const changes = [
     { do: 'setUp', ...demoSetup },
     ...[1, 2].map((reader) => ({ do: 'import', id: 'demo-' + reader, at: Date.now() - 9e8, by: reader, items: demoItems(reader) })),
   ]
-  github.save('shelf.json', pack({ ...changes.reduce((file, c) => act(file, c).file, null), rev: 1 }), 'Sample books')
+  fs.writeFileSync(path.join(folder, 'shelf.json'), pack({ ...changes.reduce((file, c) => act(file, c).file, null), rev: 1 }))
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const github = new FakeGitHub()
-  fillShelf(github)
-  http
-    .createServer(async (req, res) => {
-      let body = ''
-      for await (const part of req) body += part
-      const a = github.answer({ method: req.method, url: 'http://localhost' + req.url, headers: req.headers, body })
-      res.writeHead(a.status, a.headers).end(a.body)
-    })
-    .listen(5179)
-  process.env.VITE_GITHUB_API = 'http://localhost:5179'
+  const books = fs.mkdtempSync(path.join(os.tmpdir(), 'bookshelf-demo-'))
+  fillShelf(books)
+  openHome({ site: books, books }).listen(5281, '127.0.0.1')
+  process.env.SHELF_HOME = 'http://localhost:5281'
   const { createServer } = await import('vite')
   const vite = await createServer()
   await vite.listen()
-  console.log(`Open http://localhost:${vite.config.server.port}/#key=${KEY}\nNothing you change here is kept.`)
+  console.log(`Open http://localhost:${vite.config.server.port}\nNothing you change here is kept.`)
+  process.on('exit', () => fs.rmSync(books, { recursive: true, force: true }))
+  process.on('SIGINT', () => process.exit())
 }

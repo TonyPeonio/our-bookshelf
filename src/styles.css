@@ -361,6 +361,8 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 /* Settings and the front door */
 .settings-panel section + section { margin-top: 24px; padding-top: 20px; border-top: 2px solid var(--paper-edge); }
 .invite { display: grid; grid-template-columns: 184px 1fr; gap: 20px; align-items: start; }
+.own-device { margin: 18px 0 0; }
+.no-code { width: 184px; height: 184px; background: var(--paper-edge); }
 .invite h3 { grid-column: 1 / -1; margin-bottom: -10px; }
 .people { margin: 0; }
 .people li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }

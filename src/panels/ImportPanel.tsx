@@ -310,7 +310,7 @@ function FromLibby({ lib, onBack, onDone }: StepProps) {
         </label>
         <Button kind="main" type="submit" disabled={busy || !url.trim()}>{busy ? 'Fetching…' : 'Fetch'}</Button>
       </form>
-      {busy && <p className="soft" role="status">Asking Libby. This takes about half a minute.</p>}
+      {busy && <p className="soft" role="status">Asking Libby…</p>}
       {lib.libbyUrl && <p className="soft">To pick up newer loans, export the timeline again in Libby. The link stays the same, so then just press Fetch.</p>}
       <DropZone accept=".csv,.json" onFile={(f) => void f.text().then((t) => take(t, false))}>
         <strong>Or drop the exported file here</strong>

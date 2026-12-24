@@ -9,7 +9,7 @@ export interface StoredBook extends Book {
   removedAt: number | null
 }
 
-/** The whole shelf: one file, `shelf.json`, in a private GitHub repository. */
+/** The whole shelf: one file, `shelf.json`, on a computer the readers own. */
 export interface ShelfFile {
   version: 1
   /** Goes up by one with every save, so an old copy is never mistaken for a new one. */
@@ -212,18 +212,4 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
   const loans = c.kuNow && new Set(c.kuNow)
   const list = [...sources.values()].map((s) => (loans && s.kind === 'ku' ? { ...s, current: loans.has(s.externalId) } : s))
   return [{ ...f, libbyUrl: c.libbyUrl ?? f.libbyUrl, books: [...books.values()], readings: [...readings.values()], sources: list }, count]
-}
-
-/** A line for the file's history. */
-export function sayChanges(changes: Change[]): string {
-  const [c] = changes
-  if (changes.length > 1) return `${changes.length} changes`
-  const words =
-    c.do === 'setUp' ? 'Put up the shelf'
-    : c.do === 'add' ? `Add ${c.book.title}`
-    : c.do === 'import' ? 'Bring in a list'
-    : c.do === 'reading' ? 'Mark a book'
-    : c.do === 'remove' ? 'Take a book off'
-    : 'Tidy the shelf'
-  return words.slice(0, 100)
 }

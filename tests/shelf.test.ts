@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ImportItem, ReadingFields } from '../shared/types.ts'
 import { act, pack, unpack, type Change, type ShelfFile } from '../src/home/file.ts'
-import { Repo, Trouble } from '../src/home/github.ts'
-import { Keeper, SHELF, type Copy } from '../src/home/keeper.ts'
-import { ANSWER, ASK, fetchTimeline } from '../src/home/libby.ts'
+import { Home, Trouble } from '../src/home/home.ts'
+import { Keeper, type Copy } from '../src/home/keeper.ts'
 import { findDetails, lookupIsbn, searchBooks } from '../src/home/lookup.ts'
-import { FakeGitHub, KEY, REPO } from './github.ts'
+import { TestHome } from './home.ts'
 
 const devices: Device[] = []
 
@@ -16,9 +15,9 @@ class Device {
   waiting: Change[] = []
   copy: Copy | null = null
   keeper: Keeper
-  constructor(key = KEY, copy?: Copy) {
+  constructor(copy?: Copy) {
     devices.push(this)
-    this.keeper = new Keeper(new Repo(key), {
+    this.keeper = new Keeper(new Home(), {
       shelf: (f) => (this.seen = f), trouble: (t) => (this.trouble = t), waiting: (w) => (this.waiting = [...w]), copy: (c) => (this.copy = c),
     }, copy)
   }
@@ -33,23 +32,24 @@ class Device {
 const READ: ReadingFields = { status: 'read', startedOn: null, finishedOn: null, rating: null, note: null }
 const row = (title: string, extra: Partial<ImportItem> = {}): ImportItem => ({ kind: 'log', externalId: title, title, authors: 'Jane Austen', readers: [1], status: 'read', ...extra })
 
-let github: FakeGitHub
+let home: TestHome
 let first: Device
 beforeEach(async () => {
-  github = new FakeGitHub()
-  vi.stubGlobal('fetch', github.fetch)
+  home = await new TestHome().start()
+  vi.stubGlobal('fetch', home.fetch)
   first = new Device()
   await first.keeper.look()
   expect(first.seen).toBeNull()
   first.keeper.make({ do: 'setUp', name: 'Our shelf', readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'lagoon', charm: 'moon' }] })
   expect(await first.keeper.send()).toBe(true)
 })
-afterEach(() => {
+afterEach(async () => {
   // Anything still waiting to be saved would turn up in the next test.
   for (const d of devices.splice(0)) d.keeper.stop()
   vi.unstubAllGlobals()
+  await home.stop()
 })
-const saved = () => unpack(github.files.get(SHELF)!)
+const saved = () => unpack(home.shelf)
 const second = async () => {
   const d = new Device()
   await d.keeper.look()
@@ -64,7 +64,7 @@ describe('the saved file', () => {
     expect(pack(first.seen!)).not.toContain(':null')
   })
   it('refuses a form it does not know, rather than spoiling it', async () => {
-    github.save(SHELF, '{"version":2,"rev":9}')
+    home.shelf = '{"version":2,"rev":9}'
     const d = await second()
     expect(d.trouble?.message).toMatch(/Reload/)
     expect(d.seen).toBeNull()
@@ -109,23 +109,23 @@ describe('two devices', () => {
     let n = 0
     const sneak = () => {
       const f = saved()
-      github.save(SHELF, pack({ ...f, rev: f.rev + 1, name: 'Shelf ' + ++n }))
-      if (n < 3) github.beforeSave = sneak
+      home.shelf = pack({ ...f, rev: f.rev + 1, name: 'Shelf ' + ++n })
+      if (n < 3) home.beforeSave = sneak
     }
-    github.beforeSave = sneak
+    home.beforeSave = sneak
     expect(await first.keeper.send()).toBe(true)
     expect(saved()).toMatchObject({ name: 'Shelf 3', books: [{ title: 'Emma' }] })
   })
 
   it('ignore an older version that arrives late', async () => {
-    const old = github.files.get(SHELF)!
+    const old = home.shelf
     first.add('Emma')
     await first.keeper.send()
-    const now = github.files.get(SHELF)!
-    github.files.set(SHELF, old)
+    const now = home.shelf
+    home.shelf = old
     await first.keeper.look()
     expect(first.books).toHaveLength(1)
-    github.files.set(SHELF, now)
+    home.shelf = now
     await first.keeper.look()
     expect(first.books).toHaveLength(1)
   })
@@ -133,27 +133,27 @@ describe('two devices', () => {
 
 describe('without a connection', () => {
   it('keeps changes and saves them later', async () => {
-    github.down = 'offline'
+    home.down = 'offline'
     first.add('Emma')
     expect(first.books).toHaveLength(1)
     expect(await first.keeper.send()).toBe(false)
     expect(first.trouble?.kind).toBe('offline')
     expect(first.waiting).toHaveLength(1)
-    github.down = false
+    home.down = false
     expect(await first.keeper.send()).toBe(true)
     expect([first.trouble, first.waiting, saved().books.length]).toEqual([null, [], 1])
   })
 
   it('lets the next visit save what the last one could not', async () => {
     const { copy } = first
-    github.down = 'offline'
+    home.down = 'offline'
     first.add('Emma')
     const left = JSON.parse(JSON.stringify(first.waiting)) as Change[]
     first.keeper.stop()
-    const next = new Device(KEY, copy!)
+    const next = new Device(copy!)
     next.keeper.adopt(left)
     expect(next.books).toHaveLength(1)
-    github.down = false
+    home.down = false
     await next.keeper.send()
     expect(saved().books).toHaveLength(1)
     // Making them once more, in case the first time did get through, does no harm.
@@ -162,55 +162,34 @@ describe('without a connection', () => {
     expect(saved().books).toHaveLength(1)
   })
 
-  it('says so when GitHub is busy, or the key can only look', async () => {
-    github.down = 'busy'
+  it('treats a computer that is on, with the shelf not running yet, the same way', async () => {
+    home.down = 'asleep'
     first.add('Emma')
     expect(await first.keeper.send()).toBe(false)
-    expect(first.trouble?.kind).toBe('busy')
-    github.down = false
-    github.readOnly = true
-    await first.keeper.send()
-    expect(first.trouble?.message).toMatch(/Read and write/)
-    first.keeper.stop()
+    expect(first.trouble?.kind).toBe('offline')
+    home.down = false
+    expect(await first.keeper.send()).toBe(true)
+    expect(saved().books).toHaveLength(1)
   })
 })
 
 describe('saving', () => {
   it('puts quick changes in one save, and nothing in none', async () => {
-    const before = github.history.length
+    const before = home.saves
     for (const t of ['A', 'B', 'C']) first.add(t)
     await first.keeper.send()
-    expect(github.history.length).toBe(before + 1)
+    expect(home.saves).toBe(before + 1)
     first.keeper.make({ do: 'edit', id: 'no such book', edit: { title: 'x' } })
     await first.keeper.send()
-    expect(github.history.length).toBe(before + 1)
+    expect(home.saves).toBe(before + 1)
   })
 
-  it('copes with a library too big for GitHub’s usual answer', async () => {
+  it('copes with a very big library', async () => {
     const items = Array.from({ length: 4000 }, (_, i) => row('Book number ' + i, { rating: (i % 10) + 1, note: 'It was “fine”, mostly. '.repeat(4) }))
     expect(first.bringIn(items)).toMatchObject({ add: 4000 })
     await first.keeper.send()
-    expect(github.files.get(SHELF)!.length).toBeGreaterThan(1024 * 1024)
+    expect(home.shelf.length).toBeGreaterThan(1024 * 1024)
     expect((await second()).books).toHaveLength(4000)
-  })
-})
-
-describe('the key', () => {
-  const check = (key = KEY) => new Repo(key).check()
-  it('opens the right repository, and only that', async () => {
-    await expect(check()).resolves.toBeUndefined()
-    await expect(check('github_pat_wrong')).rejects.toMatchObject({ kind: 'key' })
-    await expect(new Repo(KEY, 'TonyPeonio/elsewhere').check()).rejects.toThrow(/Only select repositories/)
-    github.opensOthers = true
-    await expect(check()).rejects.toThrow(/other private repositories/)
-    github.opensOthers = false
-    github.isPrivate = false
-    await expect(check()).rejects.toThrow(/public/)
-  })
-  it('says so when it stops working', async () => {
-    github.keys.clear()
-    await first.keeper.look()
-    expect(first.trouble?.kind).toBe('key')
   })
 })
 
@@ -289,26 +268,6 @@ describe('importing', () => {
   })
 })
 
-describe('Libby', () => {
-  const link = 'https://share.libbyapp.com/data/abc/libbytimeline-all-loans.json'
-  it('only takes links from Libby', async () => {
-    const asked = github.asked
-    for (const bad of ['hello', 'https://evil.example/share.libbyapp.com', 'http://share.libbyapp.com/x']) await expect(fetchTimeline(new Repo(KEY), bad, 1)).rejects.toThrow(/share\.libbyapp/)
-    expect(github.asked).toBe(asked)
-  })
-  it('asks the helper job and waits for the answer to this question', async () => {
-    github.save(ANSWER, JSON.stringify({ id: 'an older question', text: 'old' }))
-    const job = setInterval(() => {
-      const ask = github.files.get(ASK)
-      if (ask) github.save(ANSWER, JSON.stringify({ id: JSON.parse(ask).id, text: '{"timeline":[]}' }))
-    }, 20)
-    await expect(fetchTimeline(new Repo(KEY), link, 5)).resolves.toBe('{"timeline":[]}')
-    clearInterval(job)
-    expect(JSON.parse(github.files.get(ASK)!).url).toBe(link)
-    expect(github.files.has(SHELF)).toBe(true)
-  })
-})
-
 describe('looking things up', () => {
   const doc = { title: 'The Hobbit', author_name: ['J.R.R. Tolkien'], cover_i: 5, number_of_pages_median: 310, first_publish_year: 1937, subject: ['Fantasy'] }
   const cover = 'https://covers.openlibrary.org/b/id/5-L.jpg'
@@ -348,4 +307,3 @@ describe('looking things up', () => {
   })
 })
 
-it('uses the pretend repository everywhere in these tests', () => expect(new Repo(KEY).name).toBe(REPO))

@@ -3,9 +3,8 @@ import type { Book, FoundBook, ImportItem, Library, Reader, ReaderId, Reading, R
 import { safeCoverUrl } from './home/covers.ts'
 import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
 import type { Change, Outcome, ShelfFile } from './home/file.ts'
-import { KEY_SHAPE, Repo, Trouble } from './home/github.ts'
+import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
-import { fetchTimeline } from './home/libby.ts'
 
 export interface Toast {
   id: number
@@ -54,7 +53,7 @@ export const complain = (e: unknown) =>
 
 /* ---------- Loading and staying in step with each other ---------- */
 
-let repo: Repo | null = null
+const home = new Home()
 let keeper: Keeper | null = null
 /** False when the device is too full to keep unsaved changes, so closing the tab would lose them. */
 let safe = true
@@ -97,14 +96,13 @@ const told: Told = {
   copy: (c) => void saveCopy(c),
 }
 
-function open(next: Repo, copy: Copy | null) {
+function open(copy: Copy | null) {
   keeper?.stop()
-  repo = next
   try {
-    keeper = new Keeper(next, told, copy)
+    keeper = new Keeper(home, told, copy)
   } catch {
-    // A saved copy this page can't read. GitHub has the real one.
-    keeper = new Keeper(next, told)
+    // A saved copy this page can't read. The real one is at home.
+    keeper = new Keeper(home, told)
   }
   return keeper
 }
@@ -112,28 +110,56 @@ function open(next: Repo, copy: Copy | null) {
 async function forget() {
   keeper?.stop()
   keeper = null
-  repo = null
+  home.key = null
   await clearDrawer()
   set({ phase: 'connect', lib: null, offline: false, trouble: null })
 }
 
-/** The key was turned down. Make sure it wasn't a hiccup before forgetting everything. */
+/** Asks to be let in, with an invite if there is one. Devices in the owner's own network don't need one. */
+async function letIn(invited?: string | null): Promise<boolean> {
+  const kept = savedKey()
+  for (const key of new Set([invited ?? kept, kept])) {
+    try {
+      const door = await home.door(key)
+      home.key = door.key
+      // Kept even where it isn't needed: the same phone may come back from outside the network.
+      saveKey(door.key)
+      return true
+    } catch (e) {
+      if (!(e instanceof Trouble && e.kind === 'key')) throw e
+    }
+  }
+  return false
+}
+
+/** We were turned away. The invite may have been changed since, so knock once more before forgetting everything. */
 let checking = false
 async function lockedOut() {
-  if (checking || !repo) return
+  if (checking) return
   checking = true
-  await new Promise((r) => setTimeout(r, 1500))
-  const gone = await repo.check().then(() => false, (e: unknown) => e instanceof Trouble && e.kind === 'key')
+  const inside = await letIn().catch(() => true)
   checking = false
-  if (!gone) return
+  if (inside) return void keeper?.look()
   await forget()
-  set({ trouble: 'The key to this shelf has changed. Ask for a new invite.' })
+  set({ trouble: 'The invite to this shelf has changed. Ask for a new one.' })
+}
+
+/** Opens the shelf, showing this device's own copy while the real one is on its way. */
+export async function knock(invited?: string | null) {
+  try {
+    if (!(await letIn(invited))) return savedKey() ? await lockedOut() : set({ phase: 'connect' })
+  } catch (e) {
+    // Can't be reached just now. Hold on to the invite until it can.
+    if (invited && !savedKey()) saveKey(invited)
+    home.key = savedKey()
+    told.trouble(e as Trouble)
+  }
+  const k = keeper ?? open(null)
+  k.adopt(await leftBehind())
+  await k.look()
 }
 
 export async function startSync() {
-  const invited = location.hash.match(KEY_SHAPE)?.[0]
-  // An invite opened in a tab that already shows the site only changes the part after the #.
-  window.addEventListener('hashchange', () => KEY_SHAPE.test(location.hash) && location.reload())
   const look = async () => {
     if (!keeper || document.visibilityState !== 'visible') return
     keeper.adopt(await leftBehind())
@@ -144,30 +170,30 @@ export async function startSync() {
   window.addEventListener('online', () => void keeper?.send().then(look))
   // Changes are kept on the device until they are saved, unless it is too full to keep them.
   window.addEventListener('beforeunload', (e) => !safe && e.preventDefault())
+  // An invite opened in a tab that already shows the site only changes the part after the #.
+  window.addEventListener('hashchange', () => KEY_SHAPE.test(location.hash) && location.reload())
 
-  const key = savedKey()
-  if (!key) return set({ phase: 'connect' })
-  const k = open(new Repo(key), await savedCopy())
-  if (k.shelf) show(k.shelf)
-  // An invite can bring a newer key to a device that is already in. If it doesn't fit, the old one stays.
-  if (invited && invited !== key && (await connect(invited).then(() => true, () => false))) return
-  await look()
+  // An invite carries its key after the #, which browsers never send along. It shouldn't stay in the address bar.
+  const invited = location.hash.match(KEY_SHAPE)?.[0]
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  const copy = await savedCopy()
+  if (copy) {
+    const k = open(copy)
+    if (k.shelf) show(k.shelf)
+  }
+  await knock(invited)
 }
 
-/** Opens the shelf with a key, or with an invite link that has one inside. */
+/** Opens the shelf with a pasted invite. */
 export async function connect(text: string) {
   const key = text.match(KEY_SHAPE)?.[0]
-  if (!key) throw new Error('That isn’t a key to a shelf. A key starts with github_pat_')
-  const next = new Repo(key)
-  await next.check()
-  const unsaved = [...(keeper?.pending ?? [])]
-  const copy = keeper ? await savedCopy() : null
+  if (!key) throw new Error('That isn’t an invite to this shelf. Copy the whole link.')
+  if (!(await letIn(key))) throw new Error('That invite doesn’t fit any more. Ask for a new one.')
   set({ trouble: null })
-  const k = open(next, copy)
-  k.adopt(unsaved)
+  const k = open(null)
+  k.adopt(await leftBehind())
   await k.look()
-  if (!k.ready) throw new Error(state.trouble ?? 'GitHub didn’t answer. Try again in a moment.')
-  saveKey(key)
+  if (!k.ready) throw new Error(state.trouble ?? 'The shelf’s computer didn’t answer. Try again in a moment.')
 }
 
 export async function setUp(name: string, readers: Omit<Reader, 'id'>[], me: ReaderId) {
@@ -197,9 +223,21 @@ export async function signOut() {
   await forget()
 }
 
-/** Gives the other reader the shelf. The key sits after the #, which browsers never send to a website. */
-export const inviteLink = () => `${location.origin}${location.pathname}#key=${repo?.key ?? ''}`
-export const libbyTimeline = (url: string) => fetchTimeline(repo!, url)
+/** How the other reader gets in. */
+export const askDoor = () =>
+  home.door().then((door) => {
+    home.key = door.key
+    saveKey(door.key)
+    return door
+  })
+/** Shuts out every phone that came in with the old invite. */
+export async function changeInvite() {
+  const door = await home.changeKey()
+  home.key = door.key
+  saveKey(door.key)
+  return door
+}
+export const libbyTimeline = (url: string) => home.timeline(url)
 
 /* ---------- Changing things ---------- */
 

@@ -5,6 +5,8 @@ const COVERS = 'shelf-covers-1'
 const KEEP = [SHELL, FILES, COVERS, 'shelf-data']
 const MOST_COVERS = 600
 const MOST_FILES = 160
+/** A computer that is switched off doesn't say no. It says nothing at all, for a long time. */
+const PATIENCE = 2500
 
 /** The site can live in a folder, such as /our-bookshelf/. */
 const HOME = new URL('./', location.href).pathname
@@ -16,7 +18,6 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.add(HOME)).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', (e) => {
-  // Other sites can share this address, so only tidy up after ourselves.
   e.waitUntil(
     caches
       .keys()
@@ -38,15 +39,18 @@ self.addEventListener('message', (e) => {
   )
 })
 
-async function newestFirst(request) {
+/** The page itself: the newest one, unless home is asleep or slow to answer. */
+async function newestFirst(e) {
   const cache = await caches.open(SHELL)
-  try {
-    const res = await fetch(request)
+  const fresh = fetch(e.request).then(async (res) => {
     if (res.ok) await cache.put(HOME, res.clone())
     return res
-  } catch {
-    return (await cache.match(HOME)) ?? Response.error()
-  }
+  })
+  const saved = await cache.match(HOME)
+  if (!saved) return fresh
+  const wait = fresh.then((res) => (res.ok ? res : null), () => null)
+  e.waitUntil(wait)
+  return (await Promise.race([wait, new Promise((r) => setTimeout(r, PATIENCE))])) ?? saved
 }
 
 async function trim(cache, most) {
@@ -85,7 +89,7 @@ self.addEventListener('fetch', (e) => {
   // Covers that the page may read are kept too, so the shelf has them in the bookshop.
   if (url.hostname === 'covers.openlibrary.org' && e.request.mode === 'cors') return e.respondWith(savedFirst(e.request, COVERS, MOST_COVERS))
   if (inside(url) === null) return
-  if (e.request.mode === 'navigate') return e.respondWith(newestFirst(e.request))
+  if (e.request.mode === 'navigate') return e.respondWith(newestFirst(e))
   // Built files have a fingerprint in their name, so a saved copy is never out of date.
   if (isBuilt(url)) return e.respondWith(savedFirst(e.request, FILES, MOST_FILES))
   if (isPicture(url)) e.respondWith(savedThenFresh(e))

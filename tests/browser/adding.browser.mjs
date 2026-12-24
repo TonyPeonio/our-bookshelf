@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { drawBarcode, toFilm, toPng } from './barcode.mjs'
-import { KEY, lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
+import { lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 const known = {
   9780593135204: { title: 'Project Hail Mary', authors: 'Andy Weir', isbn: '9780593135204', pages: 476, genre: 'Science Fiction' },
@@ -18,7 +18,8 @@ before(async () => {
   fs.writeFileSync(film, toFilm(drawBarcode('9780593135204')))
   browser = await openBrowser([`--use-file-for-fake-video-capture=${film}`])
   one = await openDevice(browser, shelf, { known, viewport: { width: 1280, height: 860 }, permissions: ['camera', 'clipboard-read', 'clipboard-write'] })
-  two = await openDevice(browser, shelf, { known, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  // The other reader is somewhere else, and has only the invite.
+  two = await openDevice(browser, shelf, { known, outside: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 })
 after(async () => {
   await browser?.close()
@@ -27,18 +28,8 @@ after(async () => {
 const spine = (page, title) => page.locator('.spine', { hasText: title })
 const focused = () => one.evaluate(() => document.activeElement.getAttribute('aria-label'))
 
-test('the first visitor makes a key and puts up the shelf', async () => {
+test('the first visitor puts up the shelf, with nothing to sign up for', async () => {
   await one.goto(shelf.origin)
-  await one.getByRole('button', { name: 'Make the key' }).click()
-  const form = new URL(await one.getByRole('link', { name: 'Open this form on GitHub' }).getAttribute('href'))
-  assert.equal(form.origin + form.pathname, 'https://github.com/settings/personal-access-tokens/new')
-  assert.equal(form.searchParams.get('contents'), 'write')
-  await picture(one, 'connect')
-  await one.getByLabel('Key', { exact: true }).fill('hello')
-  await one.getByRole('button', { name: 'Open the door' }).click()
-  await one.getByRole('alert').getByText('isn’t a key').waitFor()
-  await one.getByLabel('Key', { exact: true }).fill(' ' + KEY + ' ')
-  await one.getByRole('button', { name: 'Open the door' }).click()
   await one.getByLabel('Name', { exact: true }).nth(0).fill('Wren')
   await one.getByLabel('Name', { exact: true }).nth(1).fill('Rowan')
   await one.getByLabel('Name for the shelf').fill('Fern Cottage')
@@ -93,13 +84,13 @@ test('searching shows what is already on the shelf', async () => {
 test('the other reader joins on a phone', async () => {
   await one.getByRole('button', { name: 'Settings' }).click()
   await one.getByRole('button', { name: 'Copy invite link' }).click()
-  await one.getByText('Invite link copied').waitFor()
+  await one.getByText('Link copied').waitFor()
   const link = await one.evaluate(() => navigator.clipboard.readText())
   await one.keyboard.press('Escape')
   await two.goto(shelf.origin)
   await two.getByLabel('Or paste the invite link').fill(link.slice(0, -5))
   await two.getByRole('button', { name: 'Open the door' }).click()
-  await two.getByRole('alert').getByText('doesn’t know that key').waitFor()
+  await two.getByRole('alert').getByText('isn’t an invite').waitFor()
   await two.getByLabel('Or paste the invite link').fill(link)
   await two.getByRole('button', { name: 'Open the door' }).click()
   await two.getByRole('button', { name: 'Rowan' }).click()
