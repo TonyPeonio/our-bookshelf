@@ -1,60 +1,35 @@
-// Runs the built site with a fresh, throwaway database, and opens it in Edge or Chrome.
-import { spawn, spawnSync } from 'node:child_process'
+// Serves the built site from a folder, the way GitHub Pages does, next to a pretend GitHub, and opens it in Edge or Chrome.
 import fs from 'node:fs'
-import net from 'node:net'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
+import { FakeGitHub, KEY } from '../github.ts'
 
-const root = path.join(import.meta.dirname, '../..')
-const wrangler = path.join(root, 'node_modules/wrangler/bin/wrangler.js')
+const dist = path.join(import.meta.dirname, '../../dist')
+const FOLDER = '/our-bookshelf/'
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', wasm: 'application/wasm', woff2: 'font/woff2', woff: 'font/woff', webmanifest: 'application/manifest+json' }
 /** Set this to a folder to keep screenshots. */
 const PICTURES = process.env.SHELF_PICTURES
-
-const freePort = () =>
-  new Promise((resolve) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address()
-      s.close(() => resolve(port))
-    })
-  })
+export { KEY }
 
 export async function startShelf() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookshelf-test-'))
-  const env = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: path.join(dir, 'logs') }
-  const made = spawnSync(process.execPath, [wrangler, 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', dir], { cwd: root, env, encoding: 'utf8' })
-  if (made.status) throw new Error(made.stdout + made.stderr)
-  const [port, inspector] = [await freePort(), await freePort()]
-  const server = spawn(
-    process.execPath,
-    [wrangler, 'dev', '-c', 'dist/our_bookshelf/wrangler.json', '--persist-to', dir, '--port', String(port), '--inspector-port', String(inspector), '--show-interactive-dev-session=false'],
-    { cwd: root, env },
-  )
-  let log = ''
-  server.stdout.on('data', (d) => (log += d))
-  server.stderr.on('data', (d) => (log += d))
-  const origin = `http://localhost:${port}`
-  for (let i = 0; ; i++) {
-    const up = await fetch(origin + '/api/hello').then((r) => r.ok, () => false)
-    if (up) break
-    if (i > 150 || server.exitCode !== null) throw new Error('The site did not start.\n' + log)
-    await new Promise((r) => setTimeout(r, 200))
-  }
+  const server = http.createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x')
+    const file = path.join(dist, pathname.slice(FOLDER.length) || 'index.html')
+    if (!pathname.startsWith(FOLDER) || !file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end()
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(fs.readFileSync(file))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
   return {
-    origin,
+    origin: `http://localhost:${server.address().port}${FOLDER}`,
+    github: new FakeGitHub(),
     dir,
-    log: () => log,
     stop: async () => {
-      // Wrangler starts a helper of its own, so on Windows the whole family has to go.
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/t', '/f'])
-      else server.kill()
-      for (let i = 0; i < 20; i++) {
-        try {
-          return fs.rmSync(dir, { recursive: true, force: true })
-        } catch {
-          await new Promise((r) => setTimeout(r, 200))
-        }
-      }
+      server.closeAllConnections()
+      server.close()
+      fs.rmSync(dir, { recursive: true, force: true })
     },
   }
 }
@@ -70,23 +45,58 @@ export async function openBrowser(args = []) {
   throw new Error('These tests need Chrome or Edge to be installed.')
 }
 
-/** A tab that remembers anything that went wrong in it, and never calls book services for real. */
-export async function openTab(context, known = {}) {
+/** What Open Library would say about the books this test knows. */
+function openLibrary(url, known) {
+  const isbn = url.searchParams.get('bibkeys')?.replace('ISBN:', '')
+  if (url.pathname === '/api/books') {
+    const b = known[isbn]
+    return b ? { ['ISBN:' + isbn]: { title: b.title, authors: [{ name: b.authors }], number_of_pages: b.pages, subjects: b.genre ? [{ name: b.genre }] : [] } } : {}
+  }
+  const q = url.searchParams.get('q') ?? ''
+  return { docs: q.startsWith('isbn:') ? [] : Object.values(known).map((b) => ({ title: b.title, author_name: [b.authors], number_of_pages_median: b.pages })) }
+}
+
+/** A phone or a laptop. With `me` it is already in, as that reader. */
+export async function openDevice(browser, shelf, { me, storage = {}, known = {}, ...options } = {}) {
+  const localStorage = Object.entries({ ...(me ? { 'shelf-key': KEY, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
+  const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: new URL(shelf.origin).origin, localStorage }] } })
+  const github = async (route) => {
+    if (context.offline || shelf.github.down === 'offline') return route.abort('internetdisconnected')
+    const r = route.request()
+    if (context.slow) await new Promise((done) => setTimeout(done, context.slow()))
+    const a = shelf.github.answer({ method: r.method(), url: r.url(), headers: r.headers(), body: r.postData() })
+    await route.fulfill(a).catch(() => {})
+  }
+  await context.route('https://api.github.com/**', github)
+  const elsewhere = { 'access-control-allow-origin': '*' }
+  await context.route('https://openlibrary.org/**', (r) =>
+    context.offline ? r.abort('internetdisconnected') : r.fulfill({ json: openLibrary(new URL(r.request().url()), known), headers: elsewhere }))
+  await context.route('https://covers.openlibrary.org/**', (r) => r.fulfill({ status: 404, headers: elsewhere }))
+  context.goOffline = async (off) => {
+    context.offline = off
+    await context.setOffline(off)
+  }
+
   const page = await context.newPage()
+  page.setDefaultTimeout(15000)
   page.troubles = []
   page.on('pageerror', (e) => page.troubles.push(String(e)))
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/status of (401|404|0)|ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(m.text())) page.troubles.push(m.text())
+    if (m.type() === 'error' && !/status of (401|404|409|503|0)|ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(m.text())) page.troubles.push(m.text())
   })
-  await page.route('**/api/lookup/isbn/*', (r) => {
-    const book = known[r.request().url().split('/').at(-1)]
-    return book ? r.fulfill({ json: { book } }) : r.fulfill({ status: 404, json: { error: 'Nobody knows that one.' } })
-  })
-  await page.route('**/api/lookup/search?*', (r) => r.fulfill({ json: { books: Object.values(known) } }))
-  await page.route('**/api/books/*/details', (r) => r.fulfill({ json: { found: false } }))
-  await page.route('**/api/covers*', (r) => r.fulfill({ status: 404 }))
   return page
 }
+
+/** Waits until something has been saved on GitHub. */
+export async function saved(shelf, test, what = 'a save') {
+  for (let i = 0; i < 100; i++) {
+    if (test([...shelf.github.files.entries()].map(([, text]) => text).join('\n'))) return
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error(`Waited five seconds for ${what}.`)
+}
+/** Has the page look for news now, instead of in twenty seconds. */
+export const lookNow = (page) => page.evaluate(() => dispatchEvent(new Event('online')))
 
 export async function picture(page, name) {
   if (!PICTURES) return

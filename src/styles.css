@@ -357,14 +357,10 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .preview-book { flex: 1; display: grid; min-width: 0; line-height: 1.25; }
 .preview-book > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-list select { width: 142px; flex: none; padding: 4px 8px; }
-.working { padding: 30px 0; text-align: center; }
-.bar { height: 14px; background: var(--paper-edge); }
-.bar span { display: block; height: 100%; background: linear-gradient(rgb(255 255 255 / 0.3) 0 4px, transparent 4px), repeating-linear-gradient(90deg, var(--moss-light) 0 12px, var(--moss) 12px 14px); transition: width 0.3s; }
 
 /* Settings and the front door */
 .settings-panel section + section { margin-top: 24px; padding-top: 20px; border-top: 2px solid var(--paper-edge); }
-.invite { display: grid; grid-template-columns: 148px 1fr; gap: 20px; align-items: start; }
-.house-key { font: 700 1.24rem/1.35 'Averia Serif Libre', serif; }
+.invite { display: grid; grid-template-columns: 184px 1fr; gap: 20px; align-items: start; }
 .people { margin: 0; }
 .people li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .people li > span { flex: 1; }

@@ -21,8 +21,11 @@ export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   )
 }
 
+/** The site can live in a folder, such as /our-bookshelf/, so pictures are found from there. */
+export const art = (name: string) => `${import.meta.env.BASE_URL}art/${name}.png`
+
 export const Charm = ({ name, size = 24 }: { name: CharmName; size?: number }) => (
-  <img className="charm" src={`/art/charm-${name}.png`} width={size} height={size} alt="" />
+  <img className="charm" src={art(`charm-${name}`)} width={size} height={size} alt="" />
 )
 
 export const ribbonStyle = (r: RibbonColour) => ({ '--ribbon': RIBBONS[r] }) as CSSProperties
@@ -74,12 +77,12 @@ export function Panel({
       onMouseDown={(e) => e.target === ref.current && onClose()}
     >
       <div className="panel-in" ref={inner} tabIndex={-1}>
-        <header className={hideTitle ? 'panel-head bare' : 'panel-head'}>
+        <div className={hideTitle ? 'panel-head bare' : 'panel-head'}>
           <h2 id={id} className={hideTitle ? 'sr' : ''}>{title}</h2>
           <button type="button" className="close" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
-        </header>
+        </div>
         {children}
       </div>
     </dialog>

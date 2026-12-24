@@ -1,4 +1,0 @@
-# Optional. A free Google Books API key fills gaps when Open Library doesn't know a book.
-# For local use, copy this file to .dev.vars and fill it in.
-# For the live site, run: npx wrangler secret put GOOGLE_BOOKS_KEY
-GOOGLE_BOOKS_KEY=

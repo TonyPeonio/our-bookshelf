@@ -16,36 +16,24 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
   <img src="docs/phone.jpg" width="23%" alt="The shelf on a phone">
 </p>
 
-## Try it on this computer
+## How it works
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+The site is a set of plain files on [GitHub Pages](https://tonypeonio.github.io/our-bookshelf/). There is no server. The books are in one file, `shelf.json`, in a separate **private** GitHub repository, and the page reads and saves it directly.
 
-```
-npm install
-npm run dev
-```
+- Anyone can open the site, but it's an empty doorway without the key.
+- Changes show straight away and wait on the device until they are saved, so a bad signal doesn't matter.
+- If you both save at once, each change is made again on top of the newest version. Nothing is lost.
+- Every save is a commit, so the private repository keeps the whole history. To go back, open `shelf.json` there and look under **History**.
 
-Open http://localhost:5178. To look around with 70 sample books first, run `npm run demo` in a second terminal before you set up a shelf of your own. To start over, stop the site and delete the `.wrangler` folder.
+### Setting up, once
 
-## Put it online
+1. Open the site and choose **Make the key**. It links to a GitHub form that is mostly filled in.
+2. Under **Repository access**, choose **Only select repositories** and pick the private repository with the books.
+3. Press **Generate token**, copy it, and paste it on the site.
 
-The camera only works on a secure (https) address, and both of you need to reach the same shelf, so it wants a home on the internet. It is built for [Cloudflare's free plan](https://developers.cloudflare.com/workers/platform/pricing/).
+The other reader doesn't need an account. Open **Settings** and have them point their phone at the square code. On a phone, choose **Add to Home Screen** from the browser's menu to install it.
 
-1. Make a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up).
-2. Sign in from this folder:
-   ```
-   npx wrangler login
-   ```
-3. Put it up. This also makes the database:
-   ```
-   npm run deploy
-   ```
-
-It prints an address ending in `workers.dev`. **Open it straight away and set up the shelf**, because the first person to arrive is the one who gets to. After that, nobody gets in without the house key.
-
-If Wrangler says it can't make the database for you, run `npx wrangler d1 create our-bookshelf`, then `npm run deploy` again.
-
-To let the other person in, open **Settings** and have them point their phone at the square code. On a phone, choose **Add to Home Screen** from the browser's menu to install it.
+The invite has the key inside, so only share it with each other. If a phone is lost, **Settings**, then **Lost a phone?** explains how to swap the key.
 
 ## Bringing books in
 
@@ -61,7 +49,7 @@ The file is read on your own device. Only the books are sent to the shelf.
 
 Libby has no way for other apps to sign in, but it can export your history. In Libby: **Shelf**, **Timeline**, **Actions**, **Export Timeline**. Choose **Data** and paste the link, or choose **Spreadsheet** and drop in the file.
 
-For newer loans, export again in Libby. The link stays the same, so then you only press **Fetch**.
+For newer loans, export again in Libby. The link stays the same, so then you only press **Fetch**. Fetching takes about half a minute, because Libby won't answer a web page directly: a small job in the private repository asks for it.
 
 ### Kindle and Kindle Unlimited
 
@@ -71,19 +59,22 @@ It relies on the way Amazon's own page works, so it could stop working if Amazon
 
 ## Good to know
 
-- Book details and covers come from [Open Library](https://openlibrary.org). If it misses a lot of your books, a free Google Books key helps fill gaps: `npx wrangler secret put GOOGLE_BOOKS_KEY`.
-- If a phone is lost, press **Make a new key** in Settings. Every other device is signed out.
-- One site is one shelf, for two people.
+- Book details and covers come from [Open Library](https://openlibrary.org).
+- One private repository is one shelf, for two people.
+- Your books are only ever in your private repository and on your own devices. Open Library sees the titles and barcodes that are looked up.
 
 ## For developers
 
+You need [Node.js](https://nodejs.org) 22.18 or newer, then `npm install`.
+
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | The site, with a local database |
-| `npm test` | Matching, imports and the server, against a real local D1 |
+| `npm run demo` | The site with 70 sample books and a pretend GitHub. Nothing is kept |
+| `npm run dev` | The site with your real books, on http://localhost:5178 |
+| `npm test` | Matching, imports, and keeping two devices in step |
 | `npm run test:browser` | Whole journeys in Chrome or Edge: scanning, imports, two devices, offline |
-| `npm run typecheck` | Types |
 | `npm run art` | Redraws the pixel art |
-| `npm run deploy` | Builds and publishes |
 
-React and Vite in `src`, a Hono API on a Cloudflare Worker in `worker`, and the code they share in `shared`. An import is planned by the same function in the preview and on the server, so what you see is what happens.
+React and Vite, with everything that reads and saves in `src/home`. A push to `main` runs every check and then publishes the files that passed.
+
+**To have a shelf of your own:** fork this, make a private repository from the files in `books-repo`, put its name in `src/home/github.ts`, and set Pages to publish from GitHub Actions.

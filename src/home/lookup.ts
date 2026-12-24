@@ -1,0 +1,115 @@
+import { pickGenre } from '../../shared/genre.ts'
+import { ShelfIndex, splitSeries } from '../../shared/match.ts'
+import { toIsbn13 } from '../../shared/isbn.ts'
+import type { FoundBook } from '../../shared/types.ts'
+
+const OL = 'https://openlibrary.org'
+const FIELDS = 'title,subtitle,author_name,cover_i,number_of_pages_median,first_publish_year,subject'
+
+interface OlDoc {
+  title: string
+  subtitle?: string
+  author_name?: string[]
+  cover_i?: number
+  number_of_pages_median?: number
+  first_publish_year?: number
+  subject?: string[]
+}
+interface OlEdition {
+  title: string
+  subtitle?: string
+  authors?: { name: string }[]
+  number_of_pages?: number
+  cover?: { medium?: string; large?: string }
+  subjects?: { name: string }[]
+}
+/** Undefined means nobody answered, which is not the same as an answer of "never heard of it". */
+async function getJson<T>(url: string): Promise<T | null | undefined> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(12000), referrerPolicy: 'no-referrer' })
+    return res.ok ? ((await res.json()) as T) : res.status >= 500 ? undefined : null
+  } catch {
+    return undefined
+  }
+}
+const NO_ANSWER = 'Open Library didn’t answer. Check your connection and try again.'
+
+const olCover = (id?: number) => (id ? `https://covers.openlibrary.org/b/id/${id}-L.jpg` : null)
+
+function fullTitle(title: string, subtitle?: string): string {
+  return subtitle && !title.toLowerCase().includes(subtitle.toLowerCase()) && subtitle.length < 60
+    ? `${title}: ${subtitle}`
+    : title
+}
+
+function fromDoc(d: OlDoc): FoundBook {
+  return {
+    ...splitSeries(fullTitle(d.title, d.subtitle)),
+    authors: (d.author_name ?? []).slice(0, 3).join(', '),
+    pages: d.number_of_pages_median ?? null,
+    year: d.first_publish_year ?? null,
+    genre: pickGenre(d.subject ?? []),
+    coverUrl: olCover(d.cover_i),
+  }
+}
+
+const seen = new Map<string, FoundBook>()
+
+/** The book with this barcode, or null if nobody knows it. */
+export async function lookupIsbn(isbn: string): Promise<FoundBook | null> {
+  const saved = seen.get(isbn)
+  if (saved) return saved
+  const [editions, works] = await Promise.all([
+    getJson<Record<string, OlEdition>>(`${OL}/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`),
+    getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=isbn:${isbn}&limit=1&fields=${FIELDS}`),
+  ])
+  const edition = editions?.[`ISBN:${isbn}`]
+  const work = works?.docs?.[0] ? fromDoc(works.docs[0]) : null
+  if (!edition && !work) {
+    if (editions === undefined || works === undefined) throw new Error(NO_ANSWER)
+    return null
+  }
+  // The edition knows the exact copy in hand. The work fills in what everyone agrees on.
+  const book: FoundBook = edition
+    ? {
+        ...splitSeries(fullTitle(edition.title, edition.subtitle)),
+        isbn,
+        authors: work?.authors || (edition.authors ?? []).map((a) => a.name).slice(0, 3).join(', '),
+        pages: edition.number_of_pages ?? work?.pages ?? null,
+        year: work?.year ?? null,
+        genre: work?.genre ?? pickGenre((edition.subjects ?? []).map((s) => s.name)),
+        coverUrl: edition.cover?.large ?? edition.cover?.medium ?? work?.coverUrl ?? null,
+      }
+    : { ...work!, isbn }
+  seen.set(isbn, book)
+  return book
+}
+
+export async function searchBooks(q: string, limit = 12): Promise<FoundBook[]> {
+  const isbn = toIsbn13(q)
+  if (isbn) {
+    const one = await lookupIsbn(isbn)
+    return one ? [one] : []
+  }
+  const found = await getJson<{ docs: OlDoc[] }>(`${OL}/search.json?q=${encodeURIComponent(q)}&limit=${limit}&fields=${FIELDS}`)
+  if (found === undefined) throw new Error(NO_ANSWER)
+  return (found?.docs ?? []).filter((d) => d.title).map(fromDoc)
+}
+
+/** The rest of the details of a book we only know by name. Null if nobody knows it, undefined if nobody answered. */
+export async function findDetails(b: { title: string; authors: string; isbn: string | null }): Promise<FoundBook | null | undefined> {
+  try {
+    if (b.isbn) {
+      const hit = await lookupIsbn(b.isbn)
+      if (hit?.coverUrl) return hit
+    }
+    const author = b.authors.split(/[,;&]/)[0]
+    const candidates = await searchBooks(`${b.title.split(':')[0]} ${author}`.trim(), 6)
+    // Only trust a result that is recognisably the same book.
+    const matches = candidates.filter((c) => new ShelfIndex([{ ...b, id: 'x', isbn: null }]).find({ title: c.title, authors: c.authors }))
+    const best = matches.find((c) => c.coverUrl) ?? matches[0]
+    return best ? { ...best, isbn: b.isbn } : null
+  } catch {
+    return undefined
+  }
+}

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { drawBarcode, toFilm, toPng } from './barcode.mjs'
-import { openBrowser, openTab, picture, startShelf } from './helper.mjs'
+import { KEY, lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 const known = {
   9780593135204: { title: 'Project Hail Mary', authors: 'Andy Weir', isbn: '9780593135204', pages: 476, genre: 'Science Fiction' },
@@ -17,22 +17,28 @@ before(async () => {
   const film = path.join(shelf.dir, 'barcode.y4m')
   fs.writeFileSync(film, toFilm(drawBarcode('9780593135204')))
   browser = await openBrowser([`--use-file-for-fake-video-capture=${film}`])
-  one = await openTab(await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['camera', 'clipboard-read', 'clipboard-write'] }), known)
-  two = await openTab(await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), known)
-  one.setDefaultTimeout(5000)
-  two.setDefaultTimeout(5000)
+  one = await openDevice(browser, shelf, { known, viewport: { width: 1280, height: 860 }, permissions: ['camera', 'clipboard-read', 'clipboard-write'] })
+  two = await openDevice(browser, shelf, { known, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 })
 after(async () => {
   await browser?.close()
   await shelf?.stop()
 })
 const spine = (page, title) => page.locator('.spine', { hasText: title })
-const saved = (page, words) => page.waitForResponse((r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes(words))
-const caughtUp = (page) => page.waitForResponse((r) => r.url().endsWith('/api/library'))
 const focused = () => one.evaluate(() => document.activeElement.getAttribute('aria-label'))
 
-test('the first visitor puts up the shelf', async () => {
+test('the first visitor makes a key and puts up the shelf', async () => {
   await one.goto(shelf.origin)
+  await one.getByRole('button', { name: 'Make the key' }).click()
+  const form = new URL(await one.getByRole('link', { name: 'Open this form on GitHub' }).getAttribute('href'))
+  assert.equal(form.origin + form.pathname, 'https://github.com/settings/personal-access-tokens/new')
+  assert.equal(form.searchParams.get('contents'), 'write')
+  await picture(one, 'connect')
+  await one.getByLabel('Key', { exact: true }).fill('hello')
+  await one.getByRole('button', { name: 'Open the door' }).click()
+  await one.getByRole('alert').getByText('isn’t a key').waitFor()
+  await one.getByLabel('Key', { exact: true }).fill(' ' + KEY + ' ')
+  await one.getByRole('button', { name: 'Open the door' }).click()
   await one.getByLabel('Name', { exact: true }).nth(0).fill('Wren')
   await one.getByLabel('Name', { exact: true }).nth(1).fill('Rowan')
   await one.getByLabel('Name for the shelf').fill('Fern Cottage')
@@ -86,14 +92,15 @@ test('searching shows what is already on the shelf', async () => {
 
 test('the other reader joins on a phone', async () => {
   await one.getByRole('button', { name: 'Settings' }).click()
-  const words = await one.locator('.house-key').innerText()
-  assert.equal(words.trim().split(/\s+/).length, 6)
+  await one.getByRole('button', { name: 'Copy invite link' }).click()
+  await one.getByText('Invite link copied').waitFor()
+  const link = await one.evaluate(() => navigator.clipboard.readText())
   await one.keyboard.press('Escape')
   await two.goto(shelf.origin)
-  await two.getByLabel('House key').fill('not the right words at all')
+  await two.getByLabel('Or paste the invite link').fill(link.slice(0, -5))
   await two.getByRole('button', { name: 'Open the door' }).click()
-  await two.getByRole('alert').waitFor()
-  await two.getByLabel('House key').fill(words.toUpperCase())
+  await two.getByRole('alert').getByText('doesn’t know that key').waitFor()
+  await two.getByLabel('Or paste the invite link').fill(link)
   await two.getByRole('button', { name: 'Open the door' }).click()
   await two.getByRole('button', { name: 'Rowan' }).click()
   await spine(two, 'The Hobbit').waitFor()
@@ -108,11 +115,12 @@ test('marking a book as read shows a ribbon on both devices', async () => {
   await page.getByText('Clear').waitFor()
   await page.getByLabel('Finished').fill('24 dec 2025')
   await page.getByLabel('Notes').fill('Second breakfast!')
-  await Promise.all([saved(two, 'Second breakfast!'), page.getByLabel('Notes').blur()])
+  await page.getByLabel('Notes').blur()
+  await saved(shelf, (text) => text.includes('Second breakfast!'))
   await picture(two, 'phone-book')
   await two.getByRole('button', { name: 'Close' }).click()
   await spine(two, 'The Hobbit').locator('.ribbon.cut-2.done').waitFor()
-  await Promise.all([caughtUp(one), one.evaluate(() => dispatchEvent(new Event('online')))])
+  await lookNow(one)
   await spine(one, 'The Hobbit').locator('.ribbon.cut-2.done').waitFor()
   await spine(one, 'The Hobbit').click()
   const seen = one.locator('.reader-page', { hasText: 'Rowan' })
@@ -123,20 +131,18 @@ test('marking a book as read shows a ribbon on both devices', async () => {
 
 test('quick changes on a slow connection are all kept', async () => {
   let n = 0
-  await one.route('**/api/{library,books/*/readings/*}', async (r) => {
-    await new Promise((done) => setTimeout(done, [500, 50, 350, 0, 200][n++ % 5]))
-    await r.continue()
-  })
+  one.context().slow = () => [900, 50, 600, 0, 300][n++ % 5]
   await spine(one, 'The Secret Garden').click()
   const page = one.locator('.reader-page', { hasText: 'Wren' })
   await page.getByRole('button', { name: 'Read', exact: true }).click()
   await page.getByLabel("Wren's hearts").press('End')
   await page.getByLabel('Finished').fill('1 May 2025')
   await page.getByLabel('Notes').fill('The robin!')
-  await Promise.all([saved(one, 'The robin!').then(() => caughtUp(one)), page.getByLabel('Notes').blur()])
-  await one.waitForTimeout(100)
-  await one.unroute('**/api/{library,books/*/readings/*}')
+  await page.getByLabel('Notes').blur()
+  // Closing the page before it has finished saving is fine too.
   await one.reload()
+  await saved(shelf, (text) => text.includes('The robin!'))
+  one.context().slow = null
   await spine(one, 'The Secret Garden').click()
   assert.equal(await page.getByLabel('Finished').inputValue(), '1 May 2025')
   assert.equal(await page.getByLabel('Notes').inputValue(), 'The robin!')

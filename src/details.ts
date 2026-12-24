@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { Book } from '../shared/types.ts'
-import { coverSrc } from './shelf/Cover.tsx'
+import { coverSrc, readable } from './home/covers.ts'
+import { findDetails } from './home/lookup.ts'
 import { clothFromPixels } from './shelf/palette.ts'
-import { api, getLibrary, refresh, useStore } from './store.ts'
+import { getLibrary, save, useStore } from './store.ts'
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const tried = new Set<string>()
 
 const needsDetails = (b: Book) => !b.lookedUpAt && (!b.coverUrl || !b.pages) && !tried.has('d' + b.id)
-const needsColour = (b: Book) => !!b.coverUrl && !b.spine && !tried.has('c' + b.id)
+const needsColour = (b: Book) => !!b.coverUrl && readable(b.coverUrl) && !b.spine && !tried.has('c' + b.id)
 
 async function colourOf(b: Book): Promise<string | null> {
   const img = new Image()
-  img.src = coverSrc(b)!
+  img.crossOrigin = 'anonymous'
+  img.src = coverSrc(b.coverUrl)!
   try {
     await img.decode()
   } catch {
@@ -35,7 +37,6 @@ let busy = false
 async function tidy(say: (left: number) => void) {
   if (busy) return
   busy = true
-  let done = 0
   const next = () => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return undefined
     const waiting = (getLibrary()?.books ?? []).filter((b) => needsColour(b) || needsDetails(b))
@@ -47,19 +48,18 @@ async function tidy(say: (left: number) => void) {
       if (needsColour(b)) {
         tried.add('c' + b.id)
         const spine = await colourOf(b)
-        if (spine) await api('PATCH', `/books/${b.id}`, { spine }).catch(() => {})
+        if (spine) save({ do: 'edit', id: b.id, edit: { spine } }, false)
       } else {
         tried.add('d' + b.id)
-        await api('POST', `/books/${b.id}/details`).catch(() => {})
+        const more = await findDetails(b)
+        // No answer at all is not the same as "never heard of it". Leave that one for another day.
+        if (more !== undefined) save({ do: 'found', id: b.id, at: Date.now(), more }, false)
         await pause(500)
       }
-      // Reloading the shelf for every single book would be a lot of reloading.
-      if (++done % 8 === 0) await refresh()
     }
   }
   try {
     await Promise.all([worker(), worker()])
-    if (done) await refresh()
   } finally {
     busy = false
     say(0)

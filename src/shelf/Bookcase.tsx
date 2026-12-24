@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { hash, surname } from '../../shared/match.ts'
 import { STATUS_WORDS, type Reader } from '../../shared/types.ts'
-import { Charm, Hearts, ribbonStyle } from '../bits.tsx'
+import { art, Charm, Hearts, ribbonStyle } from '../bits.tsx'
 import type { BookView } from '../store.ts'
 import { fitTitle, ORNAMENTS, packShelves, type Group, type Placed, type Shelf } from './layout.ts'
 import { clothFor, CLOTHS } from './palette.ts'
@@ -94,7 +94,7 @@ const ShelfRow = memo(function ShelfRow({
       <div className="shelf-back" />
       {shelf.ornament && (
         <img
-          className="ornament" src={`/art/${shelf.ornament.name}.png`} alt="" style={{ left: shelf.ornament.x }}
+          className="ornament" src={art(shelf.ornament.name)} alt="" style={{ left: shelf.ornament.x }}
           width={ORNAMENTS[shelf.ornament.name][0] * 2} height={ORNAMENTS[shelf.ornament.name][1] * 2}
         />
       )}

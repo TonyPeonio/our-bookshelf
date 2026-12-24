@@ -1,0 +1,75 @@
+import type { Change } from './file.ts'
+import type { Copy } from './keeper.ts'
+
+/* What this device keeps for itself. Other sites on the same github.io address share the storage, so every name starts with "shelf-". */
+
+const KEY = 'shelf-key'
+const ME = 'shelf-me'
+export const savedKey = () => localStorage.getItem(KEY)
+export const saveKey = (key: string) => localStorage.setItem(KEY, key)
+export const savedMe = () => {
+  const n = Number(localStorage.getItem(ME))
+  return n === 1 || n === 2 ? n : null
+}
+export const saveMe = (id: 1 | 2) => localStorage.setItem(ME, String(id))
+
+/* ---------- The newest copy of the shelf, to open without a connection ---------- */
+
+const COPIES = 'shelf-data'
+const COPY = 'saved-shelf'
+const copies = async () => (typeof caches === 'undefined' ? null : caches.open(COPIES))
+
+export async function savedCopy(): Promise<Copy | null> {
+  try {
+    const res = await (await copies())?.match(COPY)
+    return res ? { text: await res.text(), sha: res.headers.get('x-sha') ?? '' } : null
+  } catch {
+    return null
+  }
+}
+export const saveCopy = (c: Copy) =>
+  copies()
+    .then((store) => store?.put(COPY, new Response(c.text, { headers: { 'x-sha': c.sha } })))
+    .catch(() => {})
+
+/** Leaves nothing about the shelf behind on this device. */
+export async function clearDrawer() {
+  localStorage.removeItem(KEY)
+  localStorage.removeItem(ME)
+  if (typeof caches === 'undefined') return
+  await Promise.all([COPIES, 'shelf-covers-1'].map((name) => caches.delete(name))).catch(() => {})
+}
+
+/* ---------- Changes that still have to be saved ---------- */
+
+const WAITING = 'shelf-waiting-'
+const mine = WAITING + crypto.randomUUID()
+// Held until this tab closes. Changes whose tab has gone are picked up by the next one.
+void navigator.locks?.request(mine, () => new Promise(() => {}))
+
+/** Says whether they are safe if this tab closes now. */
+export function keepWaiting(changes: Change[]): boolean {
+  try {
+    if (changes.length) localStorage.setItem(mine, JSON.stringify(changes))
+    else localStorage.removeItem(mine)
+    return true
+  } catch {
+    localStorage.removeItem(mine)
+    return changes.length === 0
+  }
+}
+
+export async function leftBehind(): Promise<Change[]> {
+  const open = new Set((await navigator.locks?.query())?.held?.map((l) => l.name))
+  const found: Change[] = []
+  for (const name of Object.keys(localStorage)) {
+    if (!name.startsWith(WAITING) || name === mine || open.has(name)) continue
+    try {
+      found.push(...(JSON.parse(localStorage.getItem(name)!) as Change[]))
+    } catch {
+      // Not something we can read, so not something we can save.
+    }
+    localStorage.removeItem(name)
+  }
+  return found
+}

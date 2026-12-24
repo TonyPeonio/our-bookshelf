@@ -1,30 +1,11 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { Book, Library, Reader, ReaderId, Reading, ReadingFields, Source } from '../shared/types.ts'
-
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message)
-  }
-}
-
-export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch('/api' + path, {
-      method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    throw new ApiError("You're offline. You can look at the shelf, but changes need a connection.", 0)
-  }
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? 'Something went wrong. Try again in a moment.', res.status)
-  return data as T
-}
+import type { Book, FoundBook, ImportItem, Library, Reader, ReaderId, Reading, ReadingFields, Source } from '../shared/types.ts'
+import { safeCoverUrl } from './home/covers.ts'
+import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
+import type { Change, Outcome, ShelfFile } from './home/file.ts'
+import { KEY_SHAPE, Repo, Trouble } from './home/github.ts'
+import { Keeper, type Copy, type Told } from './home/keeper.ts'
+import { fetchTimeline } from './home/libby.ts'
 
 export interface Toast {
   id: number
@@ -35,13 +16,15 @@ export interface Toast {
 }
 
 interface State {
-  phase: 'loading' | 'welcome' | 'join' | 'choose' | 'ready'
+  phase: 'loading' | 'connect' | 'welcome' | 'choose' | 'ready'
   lib: Library | null
   offline: boolean
+  /** Something that keeps the shelf from saving, in words. */
+  trouble: string | null
   toasts: Toast[]
 }
 
-let state: State = { phase: 'loading', lib: null, offline: false, toasts: [] }
+let state: State = { phase: 'loading', lib: null, offline: false, trouble: null, toasts: [] }
 const listeners = new Set<() => void>()
 const set = (next: Partial<State>) => {
   state = { ...state, ...next }
@@ -71,142 +54,190 @@ export const complain = (e: unknown) =>
 
 /* ---------- Loading and staying in step with each other ---------- */
 
-const SAVED = '/saved-library'
-const savedShelf = async () => (typeof caches === 'undefined' ? null : caches.open('shelf-data'))
+let repo: Repo | null = null
+let keeper: Keeper | null = null
+/** False when the device is too full to keep unsaved changes, so closing the tab would lose them. */
+let safe = true
 
-let etag = ''
-let running: Promise<void> | null = null
-
-/** What the server last said, and the changes made here that it hasn't confirmed yet. The screen shows both together. */
-let truth: Library | null = null
-const unsaved = new Set<{ edit: (lib: Library) => Library }>()
-const withUnsaved = () => truth && [...unsaved].reduce((lib, u) => u.edit(lib), truth)
-
-/** Fetches the shelf if it changed. Calls that overlap share one request. */
-export function refresh(): Promise<void> {
-  running ??= load().finally(() => {
-    running = null
-  })
-  return running
+function toLibrary(f: ShelfFile, me: ReaderId | null): Library {
+  const off = new Set(f.books.filter((b) => b.removedAt).map((b) => b.id))
+  const onShelf = <T extends { bookId: string }>(list: T[]) => (off.size ? list.filter((x) => !off.has(x.bookId)) : list)
+  const { rev, name, libbyUrl, readers } = f
+  return {
+    rev, name, libbyUrl, me, readers,
+    books: off.size ? f.books.filter((b) => !off.has(b.id)) : f.books, readings: onShelf(f.readings), sources: onShelf(f.sources),
+  }
 }
 
-async function load() {
-  let res: Response
+let hold = false
+let hush = false
+let later: ReturnType<typeof setTimeout> | undefined
+function show(file: ShelfFile | null) {
+  clearTimeout(later)
+  later = undefined
+  if (hold) return
+  const me = savedMe()
+  set(file ? { lib: toLibrary(file, me), phase: me ? 'ready' : 'choose' } : { lib: null, phase: 'welcome' })
+}
+
+const told: Told = {
+  shelf(file) {
+    // Covers and colours trickle in. Redrawing a big shelf for every single one would be a lot of redrawing.
+    if (hush) later ??= setTimeout(() => keeper && show(keeper.shelf), 1000)
+    else show(file)
+  },
+  trouble(t) {
+    if (!t) return void ((state.offline || state.trouble) && set({ offline: false, trouble: null }))
+    if (t.kind === 'key') void lockedOut()
+    else set({ offline: t.kind === 'offline', trouble: t.kind === 'offline' ? null : t.message })
+  },
+  waiting(changes) {
+    safe = keepWaiting(changes)
+  },
+  copy: (c) => void saveCopy(c),
+}
+
+function open(next: Repo, copy: Copy | null) {
+  keeper?.stop()
+  repo = next
   try {
-    res = await fetch('/api/library', { headers: etag ? { 'if-none-match': etag } : {} })
+    keeper = new Keeper(next, told, copy)
   } catch {
-    if (!state.lib) {
-      const saved = await (await savedShelf())?.match(SAVED)
-      if (saved) {
-        truth = (await saved.json()) as Library
-        set({ lib: withUnsaved(), phase: 'ready' })
-      }
-    }
-    set({ offline: true })
-    return
+    // A saved copy this page can't read. GitHub has the real one.
+    keeper = new Keeper(next, told)
   }
-  if (res.status === 304) {
-    if (state.offline) set({ offline: false })
-    return
-  }
-  if (res.status === 401) {
-    etag = ''
-    truth = null
-    unsaved.clear()
-    await (await savedShelf())?.delete(SAVED)
-    const hello = await api<{ setUp: boolean }>('GET', '/hello')
-    set({ phase: hello.setUp ? 'join' : 'welcome', lib: null, offline: false })
-    return
-  }
-  if (!res.ok) {
-    set({ offline: true })
-    return
-  }
-  etag = res.headers.get('etag') ?? ''
-  const copy = res.clone()
-  truth = (await res.json()) as Library
-  set({ lib: withUnsaved(), phase: truth.me ? 'ready' : 'choose', offline: false })
-  void savedShelf()
-    .then((c) => c?.put(SAVED, copy))
-    .catch(() => {})
+  return keeper
 }
 
-export function startSync() {
-  void refresh()
-  const look = () => document.visibilityState === 'visible' && state.phase === 'ready' && void refresh()
+async function forget() {
+  keeper?.stop()
+  keeper = null
+  repo = null
+  await clearDrawer()
+  set({ phase: 'connect', lib: null, offline: false, trouble: null })
+}
+
+/** The key was turned down. Make sure it wasn't a hiccup before forgetting everything. */
+let checking = false
+async function lockedOut() {
+  if (checking || !repo) return
+  checking = true
+  await new Promise((r) => setTimeout(r, 1500))
+  const gone = await repo.check().then(() => false, (e: unknown) => e instanceof Trouble && e.kind === 'key')
+  checking = false
+  if (!gone) return
+  await forget()
+  set({ trouble: 'The key to this shelf has changed. Ask for a new invite.' })
+}
+
+export async function startSync() {
+  const invited = location.hash.match(KEY_SHAPE)?.[0]
+  // An invite opened in a tab that already shows the site only changes the part after the #.
+  window.addEventListener('hashchange', () => KEY_SHAPE.test(location.hash) && location.reload())
+  const look = async () => {
+    if (!keeper || document.visibilityState !== 'visible') return
+    keeper.adopt(await leftBehind())
+    await keeper?.look()
+  }
   setInterval(look, 20000)
-  document.addEventListener('visibilitychange', look)
-  window.addEventListener('online', look)
-  // Closing the tab in the second before a change is saved would lose it.
-  window.addEventListener('beforeunload', (e) => unsaved.size && e.preventDefault())
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? void look() : void keeper?.send()))
+  window.addEventListener('online', () => void keeper?.send().then(look))
+  // Changes are kept on the device until they are saved, unless it is too full to keep them.
+  window.addEventListener('beforeunload', (e) => !safe && e.preventDefault())
+
+  const key = savedKey()
+  if (!key) return set({ phase: 'connect' })
+  const k = open(new Repo(key), await savedCopy())
+  if (k.shelf) show(k.shelf)
+  // An invite can bring a newer key to a device that is already in. If it doesn't fit, the old one stays.
+  if (invited && invited !== key && (await connect(invited).then(() => true, () => false))) return
+  await look()
 }
 
-let lastSent: Promise<unknown> = Promise.resolve()
+/** Opens the shelf with a key, or with an invite link that has one inside. */
+export async function connect(text: string) {
+  const key = text.match(KEY_SHAPE)?.[0]
+  if (!key) throw new Error('That isn’t a key to a shelf. A key starts with github_pat_')
+  const next = new Repo(key)
+  await next.check()
+  const unsaved = [...(keeper?.pending ?? [])]
+  const copy = keeper ? await savedCopy() : null
+  set({ trouble: null })
+  const k = open(next, copy)
+  k.adopt(unsaved)
+  await k.look()
+  if (!k.ready) throw new Error(state.trouble ?? 'GitHub didn’t answer. Try again in a moment.')
+  saveKey(key)
+}
 
-/** Shows a change straight away, sends it after any earlier ones, and goes back to the truth if it didn't take. */
-async function change(edit: (lib: Library) => Library, send: () => Promise<unknown>): Promise<boolean> {
-  const mine = { edit }
-  unsaved.add(mine)
-  set({ lib: withUnsaved() })
-  let ok = true
-  const sent = lastSent.then(send)
-  lastSent = sent.catch(() => {})
+export async function setUp(name: string, readers: Omit<Reader, 'id'>[], me: ReaderId) {
+  hold = true
   try {
-    await sent
-    // Only news that left the server after this change can be trusted to include it.
-    await running
-    await refresh()
-  } catch (e) {
-    ok = false
-    complain(e)
+    keeper!.make({ do: 'setUp', name, readers })
+    if (!(await keeper!.send())) {
+      keeper!.forget()
+      throw new Error(state.trouble ?? 'You’re offline. Setting up needs a connection.')
+    }
+    saveMe(me)
+  } finally {
+    hold = false
   }
-  unsaved.delete(mine)
-  set({ lib: withUnsaved() })
-  return ok
+  show(keeper!.shelf)
 }
 
-export function saveReading(bookId: string, readerId: ReaderId, r: ReadingFields | null) {
-  return change(
-    (lib) => ({
-      ...lib,
-      readings: [
-        ...lib.readings.filter((x) => !(x.bookId === bookId && x.readerId === readerId)),
-        ...(r ? [{ bookId, readerId, ...r }] : []),
-      ],
-    }),
-    () => (r ? api('PUT', `/books/${bookId}/readings/${readerId}`, r) : api('DELETE', `/books/${bookId}/readings/${readerId}`)),
-  )
+export function chooseMe(id: ReaderId) {
+  saveMe(id)
+  show(keeper!.shelf)
 }
 
-export const editBook = (id: string, edit: Partial<Book>) =>
-  change(
-    (lib) => ({ ...lib, books: lib.books.map((b) => (b.id === id ? { ...b, ...edit } : b)) }),
-    () => api('PATCH', `/books/${id}`, edit),
-  )
+export async function signOut() {
+  if (keeper?.pending.length && !(await keeper.send())) {
+    throw new Error('Some changes on this device haven’t been saved yet. Sign out once you have a connection.')
+  }
+  await forget()
+}
 
-export const setHome = (id: string, home: boolean) =>
-  change(
-    (lib) => ({
-      ...lib,
-      sources: [
-        ...lib.sources.filter((s) => !(s.kind === 'home' && s.bookId === id)),
-        ...(home ? [{ kind: 'home' as const, externalId: id, bookId: id, url: null, format: null, current: true, dueOn: null, seen: null }] : []),
-      ],
-    }),
-    () => api(home ? 'PUT' : 'DELETE', `/books/${id}/home`),
-  )
+/** Gives the other reader the shelf. The key sits after the #, which browsers never send to a website. */
+export const inviteLink = () => `${location.origin}${location.pathname}#key=${repo?.key ?? ''}`
+export const libbyTimeline = (url: string) => fetchTimeline(repo!, url)
 
-export async function removeBook(book: Book) {
-  const ok = await change(
-    (lib) => ({ ...lib, books: lib.books.filter((b) => b.id !== book.id) }),
-    () => api('DELETE', `/books/${book.id}`),
-  )
-  if (!ok) return
-  toast({
-    title: 'Taken off the shelf',
-    text: book.title,
-    action: { label: 'Put it back', run: () => void change((l) => l, () => api('POST', `/books/${book.id}/restore`)) },
-  })
+/* ---------- Changing things ---------- */
+
+/** Shows a change straight away and saves it in a moment. */
+export function save<C extends Change>(change: C, urgent = true): Outcome<C> {
+  if (!keeper) throw new Error('The shelf isn’t open.')
+  hush = !urgent
+  try {
+    return keeper.make(change, urgent)
+  } finally {
+    hush = false
+  }
+}
+const me = () => state.lib?.me ?? null
+
+export const saveReading = (id: string, reader: ReaderId, fields: ReadingFields | null) => save({ do: 'reading', id, reader, fields })
+export const setHome = (id: string, home: boolean) => save({ do: 'home', id, home })
+export const addBook = (book: FoundBook, home: boolean, readBy: ReaderId[]) =>
+  save({ do: 'add', id: crypto.randomUUID(), at: Date.now(), by: me(), book, home, readBy })
+
+/** Says whether the edit was one we could make. */
+export function editBook(id: string, edit: Partial<Book>): boolean {
+  if (edit.coverUrl && !safeCoverUrl(edit.coverUrl)) {
+    complain(new Error('Covers can come from Open Library, Google Books, Amazon or Libby links.'))
+    return false
+  }
+  save({ do: 'edit', id, edit })
+  return true
+}
+
+export function removeBook(book: Book) {
+  save({ do: 'remove', id: book.id, at: Date.now() })
+  toast({ title: 'Taken off the shelf', text: book.title, action: { label: 'Put it back', run: () => save({ do: 'putBack', id: book.id }) } })
+}
+
+export function bringIn(items: ImportItem[], extra: { kuNow?: string[]; libbyUrl?: string } = {}) {
+  const id = crypto.randomUUID()
+  return { counts: save({ do: 'import', id, at: Date.now(), by: me(), items, ...extra }), undo: () => save({ do: 'undoImport', id }) }
 }
 
 /* ---------- The shelf as the screen wants it ---------- */

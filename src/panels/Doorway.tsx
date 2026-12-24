@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { CHARMS, RIBBONS, type CharmName, type Reader, type RibbonColour } from '../../shared/types.ts'
-import { Button, Charm, ribbonStyle } from '../bits.tsx'
-import { api, refresh } from '../store.ts'
+import { art, Button, Charm, ribbonStyle } from '../bits.tsx'
+import { BOOKS_REPO, newKeyUrl } from '../home/github.ts'
+import { chooseMe, connect, setUp, useStore } from '../store.ts'
 
 export type ReaderDraft = Omit<Reader, 'id'>
 
@@ -35,7 +36,7 @@ export function ReaderFields({ value, onChange, label, taken }: { value: ReaderD
 const Room = ({ children, wide }: { children: ReactNode; wide?: boolean }) => (
   <main className="doorway">
     <div className={`note-card${wide ? ' wide' : ''}`}>
-      <img src="/art/plant-2.png" width={76} height={100} alt="" className="note-plant" />
+      <img src={art('plant-2')} width={76} height={100} alt="" className="note-plant" />
       {children}
     </div>
   </main>
@@ -59,8 +60,7 @@ export function Welcome() {
           setBusy(true)
           setProblem('')
           try {
-            await api('POST', '/setup', { name: name.trim() || 'Our bookshelf', readers, me: 1 })
-            await refresh()
+            await setUp(name.trim() || 'Our bookshelf', readers.map((r) => ({ ...r, name: r.name.trim() })), 1)
           } catch (err) {
             setProblem((err as Error).message)
             setBusy(false)
@@ -82,47 +82,70 @@ export function Welcome() {
   )
 }
 
-export function Join() {
-  const [key, setKey] = useState('')
+/** A box for a key. Whole invite links work too. */
+export function KeyForm({ label, button, start = '', onDone }: { label: string; button: string; start?: string; onDone?: () => void }) {
+  const [key, setKey] = useState(start)
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const join = async (k: string) => {
+  const go = async (k: string) => {
     setBusy(true)
     setProblem('')
     try {
-      await api('POST', '/join', { key: k })
-      await refresh()
+      await connect(k)
+      onDone?.()
     } catch (err) {
       setProblem((err as Error).message)
-      setBusy(false)
     }
+    setBusy(false)
   }
-  // An invite link carries the key after the #, which browsers never send to a server.
+  useEffect(() => void (start && go(start)), [])
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        void go(key)
+      }}
+    >
+      <label className="field">
+        <span>{label}</span>
+        <input type="password" value={key} autoComplete="off" spellCheck={false} placeholder="github_pat_…" onChange={(e) => setKey(e.target.value)} />
+      </label>
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      <Button kind="main" type="submit" disabled={busy || !key.trim()}>{busy ? 'Opening…' : button}</Button>
+    </form>
+  )
+}
+
+export const KeySteps = () => (
+  <ol className="steps">
+    <li><a href={newKeyUrl()} target="_blank" rel="noreferrer">Open this form on GitHub</a>. Most of it is filled in already.</li>
+    <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b>{BOOKS_REPO.split('/')[1]}</b>.</li>
+    <li>Press <b>Generate token</b>, copy it, and paste it here.</li>
+  </ol>
+)
+
+export function Connect() {
+  const trouble = useStore((s) => s.trouble)
+  // An invite link carries the key after the #, which browsers never send to a website.
+  const [invited] = useState(() => new URLSearchParams(location.hash.slice(1)).get('key') ?? '')
+  const [first, setFirst] = useState(false)
   useEffect(() => {
-    const invited = new URLSearchParams(location.hash.slice(1)).get('key')
-    if (!invited) return
-    history.replaceState(null, '', location.pathname)
-    setKey(invited.replaceAll('-', ' '))
-    void join(invited)
+    if (location.hash) history.replaceState(null, '', location.pathname)
   }, [])
   return (
     <Room>
       <h1>Come on in</h1>
-      <p>This shelf belongs to two people. If you’re one of them, type the six words of the house key.</p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void join(key)
-        }}
-      >
-        <label className="field">
-          <span>House key</span>
-          <input value={key} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="six words, in order" onChange={(e) => setKey(e.target.value)} />
-        </label>
-        {problem && <p className="problem" role="alert">{problem}</p>}
-        <Button kind="main" type="submit" disabled={busy || !key.trim()}>Open the door</Button>
-      </form>
-      <p className="soft small">It’s under Settings on a device that’s already in.</p>
+      {trouble && <p className="problem" role="alert">{trouble}</p>}
+      {first ? (
+        <>
+          <p>The books live in your own private GitHub repository. The shelf needs a key to it, once.</p>
+          <KeySteps />
+        </>
+      ) : (
+        <p>This shelf belongs to two people. If you’re one of them, open the invite link, or point your phone at the square code under Settings on a device that’s already in.</p>
+      )}
+      <KeyForm label={first ? 'Key' : 'Or paste the invite link'} button="Open the door" start={invited} />
+      {!first && <p className="soft small">Putting up the shelf for the first time? <button type="button" className="link" onClick={() => setFirst(true)}>Make the key</button></p>}
     </Room>
   )
 }
@@ -133,7 +156,7 @@ export function ChooseMe({ readers }: { readers: Reader[] }) {
       <h1>Who’s this?</h1>
       <div className="who">
         {readers.map((r) => (
-          <button key={r.id} type="button" onClick={() => void api('PUT', `/me/${r.id}`).then(refresh)}>
+          <button key={r.id} type="button" onClick={() => chooseMe(r.id)}>
             <Charm name={r.charm} size={48} />
             {r.name}
           </button>

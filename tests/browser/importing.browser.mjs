@@ -4,17 +4,14 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import writeExcel from 'write-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { openBrowser, openTab, picture, startShelf } from './helper.mjs'
+import { openBrowser, openDevice, picture, startShelf } from './helper.mjs'
 
-let shelf, browser, context, page
+let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  const [name, value] = (await fillShelf(shelf.origin)).split('=')
+  fillShelf(shelf.github)
   browser = await openBrowser()
-  context = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] })
-  await context.addCookies([{ name, value, url: shelf.origin }])
-  page = await openTab(context)
-  page.setDefaultTimeout(5000)
+  page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] })
   await page.goto(shelf.origin)
   await page.locator('.spine').first().waitFor()
 })
@@ -117,12 +114,19 @@ const LIBBY = {
 }
 
 test('a Libby timeline link brings in loans', async () => {
-  await page.route('**/api/libby', (r) => r.fulfill({ json: { text: JSON.stringify(LIBBY) } }))
+  // The part of the little GitHub job that fetches timelines.
+  const job = setInterval(() => {
+    const ask = shelf.github.files.get('libby/ask.json')
+    if (!ask) return
+    clearInterval(job)
+    shelf.github.save('libby/answer.json', JSON.stringify({ id: JSON.parse(ask).id, text: JSON.stringify(LIBBY) }))
+  }, 100)
   await bringIn('Libby')
   await picture(page, 'libby')
   await page.getByLabel('Timeline link').fill('https://share.libbyapp.com/data/0000/libbytimeline-all-loans.json')
   await page.getByRole('button', { name: 'Fetch' }).click()
-  await page.getByText('1 book to add, 1 book you already have will be updated.').waitFor()
+  await page.getByText('This takes about half a minute').waitFor()
+  await page.getByText('1 book to add, 1 book you already have will be updated.').waitFor({ timeout: 20000 })
   await page.getByRole('button', { name: 'Bring in 2 books' }).click()
   await page.getByText('1 book joined the shelf').waitFor()
   await page.locator('.spine', { hasText: 'Nettle & Bone' }).click()
@@ -141,6 +145,7 @@ test('the Kindle bookmark reads a library page by page and marks Kindle Unlimite
   assert.match(bookmark, /^javascript:/)
 
   // A pretend Amazon, answering the way the real library page's own requests are answered.
+  const context = page.context()
   const amazon = await context.newPage()
   const rows = Array.from({ length: 60 }, (_, i) => ({
     asin: `B0TEST${String(i).padStart(4, '0')}`, title: `Pretend Kindle Book ${i + 1}`, authors: ['Writer, Some:'], resourceType: 'EBOOK',

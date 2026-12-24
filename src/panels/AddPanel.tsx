@@ -3,7 +3,9 @@ import { toIsbn13 } from '../../shared/isbn.ts'
 import { ShelfIndex } from '../../shared/match.ts'
 import type { FoundBook, Library, ReaderId } from '../../shared/types.ts'
 import { Button, Panel, Tick } from '../bits.tsx'
-import { api, ApiError, complain, refresh } from '../store.ts'
+import { coverSrc } from '../home/covers.ts'
+import { lookupIsbn, searchBooks } from '../home/lookup.ts'
+import { addBook as shelve, save } from '../store.ts'
 import { Scanner, tap, TypeIsbn } from './Scanner.tsx'
 
 interface Added {
@@ -37,24 +39,17 @@ export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start
   options.current = { home, readBy }
 
   const put = useCallback(
-    async (key: number, book: FoundBook) => {
-      const done = await api<{ id: string; already: boolean }>('POST', '/books', { book, ...options.current })
-      setList((l) => l.map((a) => (a.key === key ? { ...a, title: book.title, id: done.id, state: done.already ? 'already' : 'added' } : a)))
-      onAdded(done.id)
-      void refresh()
+    (book: FoundBook) => {
+      const { id, already } = shelve(book, options.current.home, options.current.readBy)
+      onAdded(id)
+      return { title: book.title, id, state: already ? ('already' as const) : ('added' as const) }
     },
     [onAdded],
   )
   const addBook = useCallback(
-    async (book: FoundBook) => {
-      const key = nextKey.current++
-      setList((l) => [{ key, state: 'looking', title: book.title }, ...l])
-      try {
-        await put(key, book)
-      } catch (e) {
-        setList((l) => l.filter((a) => a.key !== key))
-        complain(e)
-      }
+    (book: FoundBook) => {
+      const done = put(book)
+      setList((l) => [{ key: nextKey.current++, ...done }, ...l])
     },
     [put],
   )
@@ -63,24 +58,20 @@ export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start
       const key = nextKey.current++
       setList((l) => [{ key, state: 'looking', title: isbn, isbn }, ...l])
       try {
-        const { book } = await api<{ book: FoundBook }>('GET', `/lookup/isbn/${isbn}`)
-        await put(key, book)
+        const book = await lookupIsbn(isbn)
+        if (!book) tap(false)
+        const done = book ? put(book) : { state: 'unknown' as const }
+        setList((l) => l.map((a) => (a.key === key ? { ...a, ...done } : a)))
       } catch (e) {
         tap(false)
-        const unknown = e instanceof ApiError && e.status === 404
-        setList((l) => l.map((a) => (a.key === key ? { ...a, state: unknown ? 'unknown' : 'failed', why: (e as Error).message } : a)))
+        setList((l) => l.map((a) => (a.key === key ? { ...a, state: 'failed', why: (e as Error).message } : a)))
       }
     },
     [put],
   )
-  const undo = async (a: Added) => {
+  const undo = (a: Added) => {
     setList((l) => l.filter((x) => x.key !== a.key))
-    try {
-      if (a.id && a.state === 'added') await api('DELETE', `/books/${a.id}`)
-      void refresh()
-    } catch (e) {
-      complain(e)
-    }
+    if (a.id) save({ do: 'remove', id: a.id, at: Date.now() })
   }
 
   return (
@@ -104,7 +95,7 @@ export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start
           onAdd={(book) => {
             setTyping(null)
             setList((l) => l.filter((a) => !(a.state === 'unknown' && a.isbn === typing.isbn)))
-            void addBook(book)
+            addBook(book)
           }}
         />
       ) : tab === 'scan' ? (
@@ -124,7 +115,7 @@ export function AddPanel({ lib, start, onClose, onAdded }: { lib: Library; start
               {a.state === 'added' && (
                 <>
                   <span className="good">On the shelf</span>
-                  <button type="button" className="link" onClick={() => void undo(a)}>Undo</button>
+                  <button type="button" className="link" onClick={() => undo(a)}>Undo</button>
                 </>
               )}
               {a.state === 'already' && <span className="soft">You already have this one</span>}
@@ -166,7 +157,7 @@ function Search({ lib, onAdd, onByHand }: { lib: Library; onAdd: (b: FoundBook) 
     let stale = false
     const timer = setTimeout(async () => {
       try {
-        const { books } = await api<{ books: FoundBook[] }>('GET', `/lookup/search?q=${encodeURIComponent(q)}`)
+        const books = await searchBooks(q)
         if (!stale) setFound({ q, books })
       } catch (e) {
         if (!stale) setError((e as Error).message)
@@ -193,7 +184,7 @@ function Search({ lib, onAdd, onByHand }: { lib: Library; onAdd: (b: FoundBook) 
             return (
               <li key={i}>
                 <span className="result-cover">
-                  {b.coverUrl && <img src={`/api/covers?url=${encodeURIComponent(b.coverUrl)}`} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}
+                  {b.coverUrl && <img src={coverSrc(b.coverUrl, 'M')!} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}
                 </span>
                 <span className="result-text">
                   <strong>{b.title}</strong>

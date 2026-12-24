@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import type { Library, Reader } from '../../shared/types.ts'
 import { Button, Charm, Choice, Panel } from '../bits.tsx'
 import { exportLibrary } from '../logFile.ts'
 import { lightChoice, setLight, type LightChoice } from '../season.ts'
-import { api, complain, refresh, toast } from '../store.ts'
-import { ReaderFields, type ReaderDraft } from './Doorway.tsx'
+import { chooseMe, complain, inviteLink, save, signOut, toast } from '../store.ts'
+import { allKeysUrl } from '../home/github.ts'
+import { KeyForm, KeySteps, ReaderFields, type ReaderDraft } from './Doorway.tsx'
 
 export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose: () => void; onLight: () => void }) {
   const [name, setName] = useState(lib.name)
@@ -28,7 +29,7 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
                 <Charm name={r.charm} />
                 <span>{r.name}{r.id === lib.me && <small className="soft"> on this device</small>}</span>
                 <button type="button" className="link" onClick={() => setEditing(r)}>Change</button>
-                {r.id !== lib.me && <button type="button" className="link" onClick={() => void api('PUT', `/me/${r.id}`).then(refresh, complain)}>That’s me</button>}
+                {r.id !== lib.me && <button type="button" className="link" onClick={() => chooseMe(r.id)}>That’s me</button>}
               </li>
             ))}
           </ul>
@@ -49,7 +50,7 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
             <span>Name of the shelf</span>
             <input
               value={name} maxLength={60} onChange={(e) => setName(e.target.value)}
-              onBlur={() => name.trim() && name.trim() !== lib.name && void api('PATCH', '/household', { name: name.trim() }).then(refresh, complain)}
+              onBlur={() => name.trim() && name.trim() !== lib.name && save({ do: 'rename', name: name.trim() })}
             />
           </label>
         </div>
@@ -61,10 +62,7 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
           <Button onClick={() => void exportLibrary(lib).catch(complain)}>Save as Excel</Button>
           <Button
             kind="quiet"
-            onClick={() => {
-              onClose()
-              void api('POST', '/leave').then(refresh, complain)
-            }}
+            onClick={() => void signOut().catch(complain)}
           >
             Sign this device out
           </Button>
@@ -75,36 +73,36 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
 }
 
 function Invite() {
-  const [key, setKey] = useState('')
-  const [sure, setSure] = useState(false)
-  useEffect(() => void api<{ key: string }>('GET', '/household/key').then((r) => setKey(r.key), complain), [])
-  const link = `${location.origin}/#key=${key}`
-  const qr = useMemo(() => (key ? 'data:image/svg+xml,' + encodeURIComponent(renderSVG(link, { border: 2 })) : ''), [key, link])
-  if (!key) return <p className="soft">Finding the key…</p>
+  const [renewing, setRenewing] = useState(false)
+  const link = inviteLink()
+  const qr = useMemo(() => 'data:image/svg+xml,' + encodeURIComponent(renderSVG(link, { border: 2 })), [link])
+  if (renewing) {
+    return (
+      <>
+        <p>
+          First delete the old key on <a href={allKeysUrl} target="_blank" rel="noreferrer">GitHub’s list of keys</a>. That shuts out every device at once. Then make a new one:
+        </p>
+        <KeySteps />
+        <KeyForm
+          label="New key" button="Use the new key"
+          onDone={() => {
+            setRenewing(false)
+            toast({ title: 'New key in place', text: 'Invite the other reader again with the new code.' })
+          }}
+        />
+        <Button kind="quiet" onClick={() => setRenewing(false)}>Back</Button>
+      </>
+    )
+  }
   return (
     <div className="invite">
-      <img src={qr} width={148} height={148} alt="QR code that opens this shelf on another phone" />
+      <img src={qr} width={184} height={184} alt="QR code that opens this shelf on another phone" />
       <div>
-        <p>Point the other phone’s camera at this, or type the house key:</p>
-        <p className="house-key">{key.replaceAll('-', ' ')}</p>
+        <p>Point the other phone’s camera at this. They don’t need an account.</p>
+        <p className="soft">Anyone with this code or link can change the shelf, so only share it with each other.</p>
         <div className="row wrap">
           <Button onClick={() => void navigator.clipboard.writeText(link).then(() => toast({ title: 'Invite link copied' }), complain)}>Copy invite link</Button>
-          {sure ? (
-            <Button
-              kind="danger"
-              onClick={() =>
-                void api<{ key: string }>('POST', '/household/key').then((r) => {
-                  setKey(r.key)
-                  setSure(false)
-                  toast({ title: 'New key made', text: 'Every other device has been signed out.' })
-                }, complain)
-              }
-            >
-              Yes, sign other devices out
-            </Button>
-          ) : (
-            <Button kind="quiet" onClick={() => setSure(true)}>Make a new key</Button>
-          )}
+          <Button kind="quiet" onClick={() => setRenewing(true)}>Lost a phone?</Button>
         </div>
       </div>
     </div>
@@ -117,10 +115,8 @@ function EditReader({ reader, other, onDone }: { reader: Reader; other: Reader; 
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        void api('PATCH', `/readers/${reader.id}`, draft).then(async () => {
-          await refresh()
-          onDone()
-        }, complain)
+        save({ do: 'reader', reader: { ...draft, name: draft.name.trim(), id: reader.id } })
+        onDone()
       }}
     >
       <ReaderFields label={reader.name} value={draft} taken={other.ribbon} onChange={setDraft} />

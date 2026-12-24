@@ -3,10 +3,8 @@ import { sayDay } from '../../shared/dates.ts'
 import { planImport } from '../../shared/plan.ts'
 import { SOURCE_WORDS, STATUS_WORDS, type ImportItem, type Library, type Status } from '../../shared/types.ts'
 import { Button, Hearts } from '../bits.tsx'
-import { api, complain, refresh, toast } from '../store.ts'
+import { bringIn, complain, toast } from '../store.ts'
 
-const CHUNK = 120
-type Counts = { add: number; update: number; same: number; leave: number }
 const books = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`
 const rowKey = (i: ImportItem) => i.kind + i.externalId
 
@@ -17,14 +15,13 @@ export function Preview({
   lib: Library
   items: ImportItem[]
   kind: 'log' | 'libby' | 'ku'
-  /** Sent along with the last batch. */
+  /** Saved along with the books. */
   extra?: { kuNow?: string[]; libbyUrl?: string }
   onBack: () => void
   onDone: () => void
 }) {
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set())
   const [status, setStatus] = useState<Record<string, Status | ''>>({})
-  const [progress, setProgress] = useState<number | null>(null)
   const [limit, setLimit] = useState(150)
 
   const ready = useMemo(
@@ -43,41 +40,18 @@ export function Preview({
   const mixed = new Set(items.map((i) => i.readers.join())).size > 1
   const brandNew = new Set(steps.filter((s) => s.do === 'add').map((s) => s.bookId))
 
-  const run = async () => {
-    const importId = crypto.randomUUID()
-    const send = chosen.map((s) => s.item)
-    const sum: Counts = { add: 0, update: 0, same: 0, leave: 0 }
-    setProgress(0)
+  const run = () => {
     try {
-      for (let i = 0; i < Math.max(1, send.length); i += CHUNK) {
-        const last = i + CHUNK >= send.length
-        const done = await api<Counts>('POST', '/import', { importId, kind, items: send.slice(i, i + CHUNK), ...(last ? extra : {}) })
-        for (const k of Object.keys(sum) as (keyof Counts)[]) sum[k] += done[k]
-        setProgress(Math.min(1, (i + CHUNK) / Math.max(1, send.length)))
-      }
-      await refresh()
+      const { counts: sum, undo } = bringIn(chosen.map((s) => s.item), extra)
       toast({
         title: sum.add ? `${books(sum.add)} joined the shelf` : 'The shelf is up to date',
         text: [sum.update && `${books(sum.update)} updated`, sum.leave && `${sum.leave} you'd taken off stayed off`].filter(Boolean).join(', ') || undefined,
-        action: sum.add
-          ? { label: 'Undo', run: () => void api('POST', `/import/${importId}/undo`).then(refresh, complain) }
-          : undefined,
+        action: sum.add ? { label: 'Undo', run: undo } : undefined,
       })
       onDone()
     } catch (e) {
       complain(e)
-      await refresh()
-      setProgress(null)
     }
-  }
-
-  if (progress !== null) {
-    return (
-      <div className="working" role="status">
-        <p>Putting books on the shelf…</p>
-        <div className="bar"><span style={{ width: `${Math.round(progress * 100)}%` }} /></div>
-      </div>
-    )
   }
 
   const setAll = (s: Status | '') => setStatus((old) => ({ ...old, ...Object.fromEntries(news.map((n) => [rowKey(n.item), s])) }))

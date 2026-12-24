@@ -5,18 +5,14 @@ import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import readExcel from 'read-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { openBrowser, openTab, picture, startShelf } from './helper.mjs'
+import { KEY, lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
-let shelf, browser, context, page, cookie
+let shelf, browser, page
 before(async () => {
   shelf = await startShelf()
-  const [name, value] = (await fillShelf(shelf.origin)).split('=')
-  cookie = { name, value, url: shelf.origin }
+  fillShelf(shelf.github)
   browser = await openBrowser()
-  context = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true })
-  await context.addCookies([cookie])
-  page = await openTab(context)
-  page.setDefaultTimeout(5000)
+  page = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true })
   await page.goto(shelf.origin)
   await page.locator('.spine').first().waitFor()
 })
@@ -26,16 +22,16 @@ after(async () => {
 })
 
 test('the site keeps its own rules about what may load', async () => {
-  const res = await page.request.get(shelf.origin)
-  assert.match(res.headers()['content-security-policy'] ?? '', /default-src 'self'/)
-  assert.equal(res.headers()['x-content-type-options'], 'nosniff')
+  const rules = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  assert.match(rules, /default-src 'self'/)
+  assert.equal(await page.evaluate(() => fetch('https://example.com').then(() => 'allowed', () => 'stopped')), 'stopped')
+  page.troubles.length = 0
 })
 
 test('no size of screen scrolls sideways or loses a book', async () => {
   for (const width of [320, 390, 600, 768, 1024, 1920]) {
     await page.setViewportSize({ width, height: 800 })
-    await page.waitForTimeout(250)
-    const seen = await page.evaluate(() => {
+    const look = () => page.evaluate(() => {
       const width = document.querySelector('.inside').clientWidth
       const spines = [...document.querySelectorAll('.spine')]
       return {
@@ -44,6 +40,12 @@ test('no size of screen scrolls sideways or loses a book', async () => {
         out: spines.filter((s) => parseFloat(s.style.left) < 0 || parseFloat(s.style.left) + parseFloat(s.style.width) > width).length,
       }
     })
+    // Give the shelf a moment to pack itself again.
+    let seen = await look()
+    for (let i = 0; i < 30 && (seen.wide !== width || seen.out || seen.books !== 70); i++) {
+      await page.waitForTimeout(100)
+      seen = await look()
+    }
     assert.equal(seen.wide, width, `sideways scrolling at ${width}`)
     assert.equal(seen.books, 70, `books at ${width}`)
     assert.equal(seen.out, 0, `books outside the shelf at ${width}`)
@@ -70,11 +72,7 @@ test('every screen passes an accessibility check, day and evening', async () => 
   const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
   const check = async (light, width) => {
     // Only this tab may run the checker: the site's own rules would block it.
-    const visitor = await browser.newContext({ viewport: { width, height: 860 }, bypassCSP: true })
-    await visitor.addCookies([cookie])
-    const tab = await openTab(visitor)
-    tab.setDefaultTimeout(8000)
-    await tab.addInitScript((l) => localStorage.setItem('light', l), light)
+    const tab = await openDevice(browser, shelf, { me: 1, storage: { light }, viewport: { width, height: 860 }, bypassCSP: true })
     await tab.goto(shelf.origin)
     await tab.locator('.spine').first().waitFor()
     await tab.evaluate(axe)
@@ -95,9 +93,18 @@ test('every screen passes an accessibility check, day and evening', async () => 
     for (const name of ['Scan', 'Add', 'Bring in', 'Settings']) {
       await tab.getByRole('button', { name, exact: true }).click()
       await look(name)
+      if (name === 'Settings') {
+        await tab.getByRole('button', { name: 'Lost a phone?' }).click()
+        await look('new key')
+      }
       await tab.keyboard.press('Escape')
     }
-    await visitor.close()
+    await tab.evaluate(() => localStorage.removeItem('shelf-key'))
+    await tab.reload()
+    await tab.getByRole('button', { name: 'Make the key' }).click()
+    await tab.evaluate(axe)
+    await look('connect')
+    await tab.context().close()
     return problems
   }
   assert.deepEqual((await Promise.all([check('day', 1280), check('evening', 390)])).flat(), [])
@@ -111,21 +118,43 @@ test('the invite link lets another phone in, until the key changes', async () =>
   await page.getByText('Invite link copied').waitFor()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   await page.keyboard.press('Escape')
-  const phone = await openTab(await browser.newContext({ viewport: { width: 390, height: 844 } }))
-  phone.setDefaultTimeout(5000)
+  const phone = await openDevice(browser, shelf, { viewport: { width: 390, height: 844 } })
   await phone.goto(link)
   await phone.getByText('Who’s this?').waitFor()
   assert.equal(new URL(phone.url()).hash, '', 'the key does not stay in the address bar')
   await phone.getByRole('button', { name: 'Rowan' }).click()
   await phone.locator('.spine').first().waitFor()
 
+  // The old key is deleted on GitHub, and a new one takes its place.
+  const NEW = KEY + 'NEW'
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('button', { name: 'Make a new key' }).click()
-  await page.getByRole('button', { name: 'Yes, sign other devices out' }).click()
-  await page.getByText('New key made').waitFor()
+  await page.getByRole('button', { name: 'Lost a phone?' }).click()
+  await picture(page, 'new-key')
+  shelf.github.keys = new Set([NEW])
+  await page.getByLabel('New key').fill(NEW)
+  await page.getByRole('button', { name: 'Use the new key' }).click()
+  await page.getByText('New key in place').waitFor()
   await phone.reload()
-  await phone.getByText('Come on in').waitFor()
+  await phone.getByText('The key to this shelf has changed.').waitFor()
+  assert.equal(await phone.locator('.spine').count(), 0)
+  assert.equal(await phone.evaluate(() => localStorage.getItem('shelf-key')), null)
+  // The new invite works in that same tab, and on a device that still has the old key.
+  const again = link.replace(KEY, NEW)
+  await phone.goto(again)
+  await phone.getByText('Who’s this?').waitFor()
   await phone.context().close()
+  const tablet = await openDevice(browser, shelf, { me: 2 })
+  await tablet.goto(again)
+  await tablet.locator('.spine').first().waitFor()
+  for (let i = 0; i < 40 && (await tablet.evaluate(() => localStorage.getItem('shelf-key'))) !== NEW; i++) await tablet.waitForTimeout(50)
+  assert.deepEqual(await tablet.evaluate(() => [localStorage.getItem('shelf-key'), localStorage.getItem('shelf-me'), location.hash]), [NEW, '2', ''])
+  // One that doesn't fit changes nothing.
+  await tablet.goto(link.replace(KEY, KEY + 'WRONG'))
+  await tablet.locator('.spine').first().waitFor()
+  await tablet.waitForTimeout(300)
+  assert.equal(await tablet.evaluate(() => localStorage.getItem('shelf-key')), NEW)
+  await tablet.context().close()
+  shelf.github.keys.add(KEY)
   await page.keyboard.press('Escape')
 })
 
@@ -141,7 +170,7 @@ test('everything can be saved as a spreadsheet', async () => {
 })
 
 test('the scan shortcut opens the scanner', async () => {
-  await page.goto(shelf.origin + '/?do=scan')
+  await page.goto(shelf.origin + '?do=scan')
   await page.getByRole('heading', { name: 'Add books' }).waitFor()
   assert.equal(new URL(page.url()).search, '')
   await page.keyboard.press('Escape')
@@ -149,24 +178,30 @@ test('the scan shortcut opens the scanner', async () => {
 
 test('the shelf opens without a connection, and says so', async () => {
   // One visit is enough: the page asks its helper to keep what it loaded.
-  const visitor = await browser.newContext({ viewport: { width: 1280, height: 860 } })
-  await visitor.addCookies([cookie])
-  const tab = await openTab(visitor)
-  tab.setDefaultTimeout(5000)
+  const tab = await openDevice(browser, shelf, { me: 1, viewport: { width: 1280, height: 860 } })
+  const visitor = tab.context()
   await tab.goto(shelf.origin)
   await tab.locator('.spine').first().waitFor()
   await tab.waitForFunction(async () => (await (await caches.open('shelf-files-1')).keys()).length > 10)
-  await visitor.setOffline(true)
+  await visitor.goOffline(true)
   await tab.reload()
   await tab.locator('.spine').first().waitFor()
   await tab.getByText('You’re offline.').waitFor()
   assert.equal(await tab.locator('.spine').count(), 70)
   await tab.locator('.spine', { hasText: 'Circe' }).click()
   await tab.locator('.reader-page').first().getByRole('button', { name: 'Reading', exact: true }).click()
-  await tab.getByText("You're offline. You can look at the shelf").waitFor()
+  await tab.keyboard.press('Escape')
   await picture(tab, 'offline')
-  await visitor.setOffline(false)
-  await tab.evaluate(() => dispatchEvent(new Event('online')))
+  // Closing the page without a connection keeps the change for the next visit.
+  await tab.reload()
+  await tab.locator('.spine', { hasText: 'Circe' }).click()
+  assert.equal(await tab.locator('.reader-page').first().getByRole('button', { name: 'Reading', exact: true }).getAttribute('aria-pressed'), 'true')
+  await tab.keyboard.press('Escape')
+  const readingNow = (text) => text.split('\n').filter((l) => l.includes('"status":"reading"')).length
+  const before = readingNow(shelf.github.files.get('shelf.json'))
+  await visitor.goOffline(false)
+  await lookNow(tab)
+  await saved(shelf, (text) => readingNow(text) === before + 1, 'the change made offline')
   await tab.getByText('You’re offline.').waitFor({ state: 'detached' })
   assert.deepEqual(tab.troubles, [])
   await visitor.close()
@@ -176,7 +211,7 @@ test('signing out leaves nothing behind on the device', async () => {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Sign this device out' }).click()
   await page.getByText('Come on in').waitFor()
-  assert.equal(await page.evaluate(async () => !!(await (await caches.open('shelf-data')).match('/saved-library'))), false)
+  assert.deepEqual(await page.evaluate(async () => [await caches.has('shelf-data'), Object.keys(localStorage).filter((k) => k.startsWith('shelf-'))]), [false, []])
 })
 
 test('nothing went wrong behind the scenes', () => assert.deepEqual(page.troubles, []))

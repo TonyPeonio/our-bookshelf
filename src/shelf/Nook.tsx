@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Reader } from '../../shared/types.ts'
-import { ribbonStyle } from '../bits.tsx'
+import { art, ribbonStyle } from '../bits.tsx'
 import { seasonOf, seasonStart, type Light } from '../season.ts'
 import type { BookView } from '../store.ts'
 import { Cover } from './Cover.tsx'
@@ -35,7 +35,7 @@ export function Nook({ books, readers, light, onOpen }: { books: BookView[]; rea
     <section className="nook" aria-label="Reading now">
       <div className="shelf-back" />
       <Window light={light} label={`The view outside: ${season}, ${light === 'day' ? 'daytime' : 'evening'}`} />
-      <img className="nook-lamp" src={`/art/lantern${light === 'day' ? '' : '-lit'}.png`} width={52} height={84} alt="" />
+      <img className="nook-lamp" src={art(light === 'day' ? 'lantern' : 'lantern-lit')} width={52} height={84} alt="" />
       <div className="reading-now">
         {reading.map(({ book, reader }) => (
           <button key={book.id + reader.id} type="button" className="standing" onClick={() => onOpen(book.id)}>
@@ -49,7 +49,7 @@ export function Nook({ books, readers, light, onOpen }: { books: BookView[]; rea
         ))}
         {!reading.length && <p className="nook-note">Books you’re in the middle of stand here.</p>}
       </div>
-      <img className="nook-plant" src={`/art/plant-${stage}.png`} width={76} height={100} alt={plantText} title={plantText} />
+      <img className="nook-plant" src={art(`plant-${stage}`)} width={76} height={100} alt={plantText} title={plantText} />
       <div className="nook-cat" aria-hidden="true" />
       <div className="board" />
     </section>

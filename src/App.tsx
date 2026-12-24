@@ -5,7 +5,7 @@ import { useTidying } from './details.ts'
 import { logNews } from './logFile.ts'
 import { AddPanel } from './panels/AddPanel.tsx'
 import { BookPanel } from './panels/BookPanel.tsx'
-import { ChooseMe, Join, Welcome } from './panels/Doorway.tsx'
+import { ChooseMe, Connect, Welcome } from './panels/Doorway.tsx'
 import { ImportPanel, type ImportFrom } from './panels/ImportPanel.tsx'
 import { SettingsPanel } from './panels/SettingsPanel.tsx'
 import { applyMood, lightNow, seasonOf, type Light } from './season.ts'
@@ -24,7 +24,7 @@ export function App() {
     <>
       {phase === 'loading' && (offline ? <p className="quiet-page">You’re offline, and this device hasn’t saved the shelf yet. Come back when you have a connection.</p> : <p className="quiet-page">Lighting the lamp…</p>)}
       {phase === 'welcome' && <Welcome />}
-      {phase === 'join' && <Join />}
+      {phase === 'connect' && <Connect />}
       {phase === 'choose' && readers && <ChooseMe readers={readers} />}
       {phase === 'ready' && <Home />}
       <Toasts />
@@ -35,6 +35,7 @@ export function App() {
 function Home() {
   const lib = useStore((s) => s.lib)!
   const offline = useStore((s) => s.offline)
+  const trouble = useStore((s) => s.trouble)
   const books = useViews()
   const [text, setText] = useState('')
   const [who, setWho] = useState<ReaderId[]>([])
@@ -170,13 +171,15 @@ function Home() {
 
       <p className="foot" role="status">
         {offline
-          ? 'You’re offline. The shelf is here to look at, and will catch up later.'
+          ? 'You’re offline. Anything you change is kept on this device and saved later.'
+          : trouble
+          ? trouble
           : filtered && shown > 0
             ? `Showing ${shown} of ${books.length}.`
             : tidying > 0
               ? `Finding covers and page counts. ${tidying} to go.`
               : ''}
-        {filtered && shown > 0 && !offline && <button type="button" className="link" onClick={clear}>Show every book</button>}
+        {filtered && shown > 0 && !offline && !trouble && <button type="button" className="link" onClick={clear}>Show every book</button>}
       </p>
 
       {book && <BookPanel key={book.id} book={book} readers={lib.readers} me={lib.me} onClose={() => setBookId(null)} />}

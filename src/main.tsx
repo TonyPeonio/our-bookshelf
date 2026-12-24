@@ -14,7 +14,7 @@ import { startSync } from './store.ts'
 import './styles.css'
 
 applyMood()
-startSync()
+void startSync()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Fallen>
@@ -25,7 +25,7 @@ createRoot(document.getElementById('root')!).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', async () => {
-    await navigator.serviceWorker.register('/sw.js').catch(() => {})
+    await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {})
     // Everything this first visit loaded arrived before the helper was awake. Ask it to keep those files too.
     const { active } = await navigator.serviceWorker.ready
     active?.postMessage({ keep: performance.getEntriesByType('resource').map((r) => r.name) })

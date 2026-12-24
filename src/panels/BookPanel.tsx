@@ -111,11 +111,11 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
   return (
     <form
       className="edit"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault()
         const isbn = toIsbn13(f.isbn)
         const coverUrl = f.coverUrl.trim() || null
-        const ok = await editBook(book.id, {
+        const ok = editBook(book.id, {
           title: f.title.trim(), authors: f.authors.trim(), series: f.series.trim() || null, seriesNo: f.seriesNo.trim() || null,
           genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, isbn, coverUrl,
           // A new cover gets to choose the spine colour again.

@@ -6,7 +6,7 @@ import type { Library, ReaderId, Status } from '../../shared/types.ts'
 import { Button, Choice, Panel, Tick } from '../bits.tsx'
 import { kindleBookmark } from '../kindleHelper.ts'
 import { canLink, linkedLog, linkLog, pickLog, readWorkbook, unlinkLog, type LinkedLog } from '../logFile.ts'
-import { api } from '../store.ts'
+import { libbyTimeline } from '../store.ts'
 import { Preview } from './Preview.tsx'
 
 export type ImportFrom = 'log' | 'libby' | 'kindle'
@@ -297,7 +297,7 @@ function FromLibby({ lib, onBack, onDone }: StepProps) {
           setBusy(true)
           setProblem('')
           try {
-            take((await api<{ text: string }>('POST', '/libby', { url })).text, true)
+            take(await libbyTimeline(url), true)
           } catch (err) {
             setProblem((err as Error).message)
           }
@@ -310,6 +310,7 @@ function FromLibby({ lib, onBack, onDone }: StepProps) {
         </label>
         <Button kind="main" type="submit" disabled={busy || !url.trim()}>{busy ? 'Fetching…' : 'Fetch'}</Button>
       </form>
+      {busy && <p className="soft" role="status">Asking Libby. This takes about half a minute.</p>}
       {lib.libbyUrl && <p className="soft">To pick up newer loans, export the timeline again in Libby. The link stays the same, so then just press Fetch.</p>}
       <DropZone accept=".csv,.json" onFile={(f) => void f.text().then((t) => take(t, false))}>
         <strong>Or drop the exported file here</strong>

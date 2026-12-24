@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "lib": ["ES2023"],
-    "types": ["@cloudflare/workers-types", "node"]
-  },
-  "include": ["worker", "shared", "tests/*.test.ts", "vite.config.ts"],
-  "exclude": ["tests/packing.test.ts"]
-}
