@@ -92,7 +92,7 @@ export function Preview({
                   <span className="preview-book">
                     <strong>{i.title}</strong>
                     <span className="soft">
-                      {[mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind], 'percent' in i && i.percent ? `${String(i.percent)}%` : '', i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
+                      {[mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind] + (i.current === false ? ', returned' : ''), 'percent' in i && i.percent ? `${String(i.percent)}%` : '', i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
                         .filter(Boolean)
                         .join(', ')}
                     </span>

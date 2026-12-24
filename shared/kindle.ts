@@ -9,6 +9,10 @@ interface KindleRow {
   resourceType?: string
   percentageRead?: number
   productUrl?: string
+  /** READ once you've marked it as read on Amazon. */
+  readStatus?: string
+  /** A loan that has gone back. */
+  returned?: boolean
 }
 
 export interface KindleBook extends ImportItem {
@@ -24,7 +28,7 @@ export function kindleAuthors(raw: KindleRow['authors']): string {
   return [...new Set(names)].slice(0, 3).join(', ')
 }
 
-/** A word Amazon puts on some books that isn't one we know, and how many books have it. */
+/** A word Amazon puts on some books that isn't one we know, and how many books have it. Only given when no loans were spotted. */
 export interface KindleMark {
   mark: string
   count: number
@@ -32,6 +36,12 @@ export interface KindleMark {
 
 /** Kindle Unlimited has been called Kindle+ since October 2026. */
 const LOAN = /unlimited|kindle.?(plus|\+)/i
+/** Library loans come from Libby, and the rest are samples and the dictionaries that arrive with a Kindle. */
+const LEAVE_OUT = /^(publiclibrarylending|personallending|sample|deviceregistration)$/
+
+const CODES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", '#34': '"' }
+/** Amazon leaves codes such as &amp; in some titles. */
+const plain = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39|#34);/g, (_, c: string) => CODES[c])
 
 /** Reads what the Kindle helper copied. `loanMarks` are other words that mean Kindle Unlimited, if Amazon renames it again. */
 export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[] } {
@@ -43,34 +53,39 @@ export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] 
     if (Array.isArray(data.ku)) ku = data.ku.map(String)
     if (!Array.isArray(rows)) throw new Error('no items')
   } catch {
-    throw new Error("That isn't a list from the Kindle helper. Run the helper on read.amazon.com, press Copy, then paste here.")
+    throw new Error("That isn't a list from the Kindle bookmark. Click the bookmark on Amazon, press Copy my list, then paste here.")
   }
   const unlimited = new Set(ku)
   const seen = new Set<string>()
   const books: KindleBook[] = []
   const marks = new Map<string, number>()
+  let spotted = false
   for (const r of rows) {
     if (!r.asin || !r.title || seen.has(r.asin) || /sample/i.test(r.resourceType ?? '')) continue
-    seen.add(r.asin)
     const mark = String(r.originType ?? '').slice(0, 40)
+    if (LEAVE_OUT.test(mark.replace(/[^a-z]/gi, '').toLowerCase())) continue
+    seen.add(r.asin)
     const known = unlimited.has(r.asin) || LOAN.test(mark)
+    spotted ||= known
     if (!known && mark && !/^purchased?$/i.test(mark)) marks.set(mark, (marks.get(mark) ?? 0) + 1)
     const isKu = known || loanMarks.includes(mark)
+    // Anything else that has gone, such as a refund, was never yours to keep.
+    if (r.returned && !isKu) continue
     const percent = Math.max(0, Math.min(100, Math.round(Number(r.percentageRead) || 0)))
     books.push({
-      ...splitSeries(r.title),
+      ...splitSeries(plain(r.title)),
       kind: isKu ? 'ku' : 'kindle',
       externalId: r.asin,
-      authors: kindleAuthors(r.authors),
+      authors: plain(kindleAuthors(r.authors)),
       coverUrl: /^https:\/\/[^/]*media-amazon\.com\/images\//.test(r.productUrl ?? '') ? r.productUrl : null,
-      url: `https://read.amazon.com/?asin=${encodeURIComponent(r.asin)}`,
+      url: r.returned ? `https://www.amazon.com/dp/${encodeURIComponent(r.asin)}` : `https://read.amazon.com/?asin=${encodeURIComponent(r.asin)}`,
       format: 'Ebook',
-      current: true,
+      current: !r.returned,
       readers: [reader],
       percent,
       // The last few percent are usually acknowledgements and "also by" pages.
-      status: percent >= 95 ? 'read' : isKu && percent > 0 ? 'reading' : null,
+      status: percent >= 95 || r.readStatus === 'READ' ? 'read' : isKu && percent > 0 ? 'reading' : null,
     })
   }
-  return { books, kuNow: books.filter((b) => b.kind === 'ku').map((b) => b.externalId), marks: [...marks].map(([mark, count]) => ({ mark, count })) }
+  return { books, kuNow: books.filter((b) => b.kind === 'ku' && b.current).map((b) => b.externalId), marks: spotted ? [] : [...marks].map(([mark, count]) => ({ mark, count })) }
 }

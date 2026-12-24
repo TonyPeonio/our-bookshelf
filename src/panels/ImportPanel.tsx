@@ -21,7 +21,7 @@ export function ImportPanel({ lib, start, onClose }: { lib: Library; start: Impo
         <ul className="doors">
           <Door title="A book log" text="An Excel file or CSV, laid out however you like. Goodreads and StoryGraph exports work too." onClick={() => setFrom('log')} />
           <Door title="Libby" text="Everything you’ve borrowed, from your Libby timeline." onClick={() => setFrom('libby')} />
-          <Door title="Kindle and Kindle Unlimited" text="Your Kindle library, with Kindle Unlimited loans marked. Amazon now calls it Kindle+." onClick={() => setFrom('kindle')} />
+          <Door title="Kindle and Kindle Unlimited" text="Your Kindle books, and every Kindle Unlimited loan, even returned ones. Amazon now calls it Kindle+." onClick={() => setFrom('kindle')} />
         </ul>
       )}
       {from === 'log' && <FromLog lib={lib} onBack={back} onDone={onClose} />}
@@ -328,6 +328,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
   const [parsed, setParsed] = useState<ReturnType<typeof parseKindle> | null>(null)
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
   const [bought, setBought] = useState(true)
+  const [returnedIsRead, setReturnedIsRead] = useState(true)
   const [loanMarks, setLoanMarks] = useState<string[]>([])
   const [problem, setProblem] = useState('')
   const bookmark = useRef<HTMLAnchorElement>(null)
@@ -338,15 +339,18 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
     setText(t)
     if (!t.trim()) return
     try {
-      setParsed(parseKindle(t, reader))
+      setParsed(parseKindle(t, reader, loanMarks))
       setProblem('')
     } catch (e) {
       setProblem((e as Error).message)
     }
   }
   const items = useMemo(
-    () => (parsed?.books ?? []).filter((b) => b.kind === 'ku' || bought).map((b) => ({ ...b, readers: [reader] })),
-    [parsed, bought, reader],
+    () =>
+      (parsed?.books ?? [])
+        .filter((b) => b.kind === 'ku' || bought)
+        .map((b) => ({ ...b, readers: [reader], status: b.status ?? (returnedIsRead && !b.current ? ('read' as const) : null) })),
+    [parsed, bought, returnedIsRead, reader],
   )
 
   if (parsed) {
@@ -355,6 +359,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
         <div className="row wrap">
           <Whose lib={lib} value={reader} onChange={setReader} label="Whose Kindle is this?" />
           <Tick checked={bought} onChange={setBought}>Include books bought on Kindle, not just Kindle Unlimited</Tick>
+          {parsed.books.some((b) => !b.current) && <Tick checked={returnedIsRead} onChange={setReturnedIsRead}>Count returned books as read</Tick>}
           {parsed.marks.map(({ mark, count }) => (
             <Tick
               key={mark} checked={loanMarks.includes(mark)}
@@ -368,8 +373,8 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
             </Tick>
           ))}
         </div>
-        {!parsed.kuNow.length && <p className="soft">No Kindle Unlimited loans were found in this list.</p>}
-        <Preview key={String(bought) + reader + loanMarks.join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
+        {!parsed.books.some((b) => b.kind === 'ku') && <p className="soft">No Kindle Unlimited loans were found in this list.</p>}
+        <Preview key={[bought, returnedIsRead, reader, ...loanMarks].join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
       </>
     )
   }
@@ -379,10 +384,10 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
       <ol className="steps">
         <li>
           On a computer, drag this to your bookmarks bar:{' '}
-          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle shelf</a>{' '}
-          If you can’t see the bar, press Ctrl+Shift+B.
+          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle history</a>{' '}
+          If you can’t see the bar, press Ctrl+Shift+B. If you have an older one called “Copy my Kindle shelf”, delete that.
         </li>
-        <li>Open <a href="https://read.amazon.com/kindle-library" target="_blank" rel="noreferrer">your Kindle library</a> and sign in if it asks.</li>
+        <li>Open <a href="https://www.amazon.com/hz/mycd/digital-console/contentlist/booksAll/dateDsc/" target="_blank" rel="noreferrer">your Kindle books on Amazon</a> and sign in if it asks.</li>
         <li>Click the bookmark, wait for it to finish, and press <b>Copy my list</b>.</li>
         <li>Come back here and paste.</li>
       </ol>

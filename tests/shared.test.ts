@@ -202,15 +202,41 @@ describe('Kindle', () => {
     expect(kuNow).toEqual(['B2'])
   })
   it('knows the newer name, and asks about words it has not seen', () => {
-    const marks = ['KINDLE_PLUS', 'KindlePlus', 'Kindle+', 'PRIME', 'PRIME', 'PURCHASE', undefined]
-    const text = JSON.stringify({ items: marks.map((originType, i) => ({ asin: 'B' + i, title: 'Book ' + i, originType })), ku: [] })
-    const list = parseKindle(text, 1)
-    expect(list.kuNow).toEqual(['B0', 'B1', 'B2'])
-    expect(list.marks).toEqual([{ mark: 'PRIME', count: 2 }])
-    expect(parseKindle(text, 1, ['PRIME']).kuNow).toEqual(['B0', 'B1', 'B2', 'B3', 'B4'])
+    const text = (marks: (string | undefined)[]) => JSON.stringify({ items: marks.map((originType, i) => ({ asin: 'B' + i, title: 'Book ' + i, originType })), ku: [] })
+    const list = parseKindle(text(['KINDLE_PLUS', 'KindlePlus', 'Kindle+', 'KindleUnlimited', 'Prime', 'PURCHASE', undefined]), 1)
+    expect(list.kuNow).toEqual(['B0', 'B1', 'B2', 'B3'])
+    expect(list.marks).toEqual([])
+    const renamed = text(['Bookflix', 'Bookflix', 'Purchase', undefined])
+    expect(parseKindle(renamed, 1).marks).toEqual([{ mark: 'Bookflix', count: 2 }])
+    expect(parseKindle(renamed, 1, ['Bookflix']).kuNow).toEqual(['B0', 'B1'])
+  })
+  it('keeps returned loans, but not refunds, samples or library books', () => {
+    const { books, kuNow } = parseKindle(JSON.stringify({ v: 2, items: [
+      { asin: 'B1', title: 'Held', authors: ['Ann Leckie'], originType: 'KindleUnlimited', returned: false },
+      { asin: 'B2', title: 'Salt &amp; Smoke', authors: ['Peng Shepherd', ' Neil Gaiman'], originType: 'KindleUnlimited', returned: true, readStatus: 'UNREAD' },
+      { asin: 'B3', title: 'Finished', authors: [], originType: 'KindleUnlimited', returned: true, readStatus: 'READ' },
+      { asin: 'B4', title: 'Refunded', originType: 'Purchase', returned: true }, { asin: 'B5', title: 'A Taste', originType: 'Sample' },
+      { asin: 'B6', title: 'From the Library', originType: 'PublicLibraryLending', returned: true }, { asin: 'B7', title: 'Oxford Dictionary', originType: 'DeviceRegistration' },
+      { asin: 'B8', title: 'Bought', originType: 'Purchase', readStatus: 'READ' },
+    ] }), 1)
+    expect(books.map((b) => [b.externalId, b.kind, b.current, b.status])).toEqual([
+      ['B1', 'ku', true, null], ['B2', 'ku', false, null], ['B3', 'ku', false, 'read'], ['B8', 'kindle', true, 'read'],
+    ])
+    expect(books[1]).toMatchObject({ title: 'Salt & Smoke', authors: 'Peng Shepherd, Neil Gaiman', url: 'https://www.amazon.com/dp/B2' })
+    expect(kuNow).toEqual(['B1'])
   })
   it('untangles author names', () => {
     expect(kindleAuthors(['Pratchett, Terry:Gaiman, Neil:'])).toBe('Terry Pratchett, Neil Gaiman')
+  })
+})
+
+describe('folding in a loan', () => {
+  const old = { status: 'stopped' as const, startedOn: null, finishedOn: null, rating: null, note: 'Not for me' }
+  const back = (kind: 'ku' | 'log'): ImportItem => ({ kind, externalId: 'x', title: 'Emma', authors: '', readers: [1], status: 'read', current: false })
+  it('leaves a book you set aside alone when the loan goes back', () => {
+    expect(mergeReading(old, back('ku'))).toEqual(old)
+    expect(mergeReading({ ...old, status: 'reading' }, back('ku'))!.status).toBe('read')
+    expect(mergeReading(old, back('log'))!.status).toBe('read')
   })
 })
 

@@ -62,7 +62,8 @@ const RANK: Record<Status, number> = { want: 1, stopped: 2, reading: 2, read: 3 
 
 /**
  * Folds an imported row into what a reader already has.
- * A book log is edited by hand, so a changed row wins. Libby and Kindle only ever add to the story.
+ * A book log is edited by hand, so a changed row wins. Libby and Kindle only ever add to the story, and a book
+ * you set aside stays set aside when the loan goes back.
  */
 export function mergeReading(old: ReadingFields | null, item: ImportItem): ReadingFields | null {
   if (!item.status) return old
@@ -77,7 +78,7 @@ export function mergeReading(old: ReadingFields | null, item: ImportItem): Readi
   const logWins = item.kind === 'log'
   const pick = <T,>(a: T | null, b: T | null) => (logWins ? (b ?? a) : (a ?? b))
   return {
-    status: logWins || RANK[item.status] > RANK[old.status] ? item.status : old.status,
+    status: logWins || (old.status !== 'stopped' && RANK[item.status] > RANK[old.status]) ? item.status : old.status,
     startedOn: pick(old.startedOn, fresh.startedOn),
     finishedOn: pick(old.finishedOn, fresh.finishedOn),
     rating: pick(old.rating, fresh.rating),

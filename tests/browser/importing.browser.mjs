@@ -146,7 +146,7 @@ test('the Kindle bookmark reads a library page by page and marks Kindle Unlimite
   const amazon = await context.newPage()
   const rows = Array.from({ length: 60 }, (_, i) => ({
     asin: `B0TEST${String(i).padStart(4, '0')}`, title: `Pretend Kindle Book ${i + 1}`, authors: ['Writer, Some:'], resourceType: 'EBOOK',
-    originType: i === 0 ? 'KINDLE_UNLIMITED' : i % 20 === 0 ? 'KINDLE_PLUS' : i === 7 ? 'PRIME' : 'PURCHASE', percentageRead: i === 0 ? 40 : 0, productUrl: '', webReaderUrl: '',
+    originType: i === 0 ? 'KINDLE_UNLIMITED' : i % 20 === 0 ? 'KINDLE_PLUS' : 'PURCHASE', percentageRead: i === 0 ? 40 : 0, productUrl: '', webReaderUrl: '',
   }))
   await amazon.route('https://read.amazon.com/**', (r) => {
     const url = new URL(r.request().url())
@@ -166,13 +166,6 @@ test('the Kindle bookmark reads a library page by page and marks Kindle Unlimite
   await page.getByRole('button', { name: 'Paste my list' }).click()
   await page.getByText('60 books to add.').waitFor()
   await page.getByLabel('Include books bought on Kindle').uncheck()
-  await page.getByText('3 books to add.').waitFor()
-  // A word we don't know is left to the reader.
-  const prime = page.getByLabel('The book Amazon marks “PRIME” is a Kindle Unlimited loan')
-  await prime.check()
-  await page.getByText('4 books to add.').waitFor()
-  await picture(page, 'kindle-preview')
-  await prime.uncheck()
   await page.getByText('3 books to add.').waitFor()
   await page.getByRole('button', { name: 'Bring in 3 books' }).click()
   await page.getByText('3 books joined the shelf').waitFor()
@@ -197,6 +190,84 @@ test('the Kindle bookmark asks for the loans by either name when the books aren�
   await amazon.evaluate(decodeURIComponent(bookmark.slice('javascript:'.length)))
   await amazon.getByText('9 books, 2 from Kindle Unlimited.').waitFor()
   await amazon.close()
+})
+
+/** A pretend Content Library, answering the way the real page's own requests are answered. */
+async function contentLibrary(now, back, { refuses = false } = {}) {
+  const bookmark = await page.locator('a.bookmark').getAttribute('href')
+  const amazon = await page.context().newPage()
+  const asked = []
+  await amazon.route('https://www.amazon.com/**', (r) => {
+    if (!r.request().url().endsWith('/ajax')) return r.fulfill({ contentType: 'text/html', body: '<h1>Content Library</h1><script>var csrfToken = "pretend/token+1="</script>' })
+    const form = new URLSearchParams(r.request().postData())
+    const want = JSON.parse(form.get('activityInput'))
+    asked.push([form.get('activity'), form.get('csrfToken'), want.itemStatusList.join()].join(' '))
+    const returned = want.itemStatusList.includes('Expired')
+    if (returned && refuses) return r.fulfill({ status: 400, body: 'no' })
+    const all = returned ? [...now, ...back] : now
+    const { startIndex, batchSize } = want.fetchCriteria
+    // Neither of these two flags can be trusted on the real page.
+    return r.fulfill({ json: { success: false, GetContentOwnershipData: { hasMoreItems: false, numberOfItems: all.length, items: all.slice(startIndex, startIndex + batchSize) } } })
+  })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://www.amazon.com' })
+  await amazon.goto('https://www.amazon.com/hz/mycd/digital-console/contentlist/booksAll/dateDsc/')
+  await amazon.evaluate(decodeURIComponent(bookmark.slice('javascript:'.length)))
+  return { amazon, asked }
+}
+const kindleItem = (asin, title, originType = 'KindleUnlimited', more = {}) => ({
+  asin, title, originType, authors: 'Some Writer', bookProducerDetails: [{ role: 'author', name: 'Some Writer' }], productImage: '', readStatus: 'UNREAD', ...more,
+})
+
+test('the Kindle bookmark brings in every loan that has gone back', async () => {
+  const now = Array.from({ length: 120 }, (_, i) => kindleItem('B0NOW' + i, 'Held Book ' + (i + 1), i < 20 ? 'KindleUnlimited' : 'Purchase'))
+  const back = [
+    ...Array.from({ length: 230 }, (_, i) => kindleItem('B0BACK' + i, 'Returned Book ' + (i + 1))),
+    kindleItem('B0REFUND', 'A Refunded Book', 'Purchase'), kindleItem('B0LIBRARY', 'A Library Book', 'PublicLibraryLending'),
+  ]
+  await bringIn('Kindle and Kindle Unlimited')
+  const { amazon, asked } = await contentLibrary(now, back)
+  await amazon.getByText('120 books now, 20 from Kindle Unlimited. Plus 230 loans you’ve returned.').waitFor()
+  assert.deepEqual(asked, [...Array(2).fill('GetContentOwnershipData pretend/token+1= Active'), ...Array(4).fill('GetContentOwnershipData pretend/token+1= Active,Expired')])
+  await amazon.getByRole('button', { name: 'Copy my list' }).click()
+  await amazon.getByText('Copied.').waitFor()
+  await amazon.close()
+
+  await page.bringToFront()
+  const start = await count()
+  await page.getByRole('button', { name: 'Paste my list' }).click()
+  await page.getByText('350 books to add.').waitFor()
+  await page.getByLabel('Include books bought on Kindle').uncheck()
+  await page.getByText('250 books to add.').waitFor()
+  await picture(page, 'kindle-history')
+  const status = page.getByLabel('Status of Returned Book 1', { exact: true })
+  assert.equal(await status.inputValue(), 'read')
+  assert.equal(await page.getByLabel('Status of Held Book 1', { exact: true }).inputValue(), '')
+  await page.getByLabel('Count returned books as read').uncheck()
+  assert.equal(await status.inputValue(), '')
+  await page.getByLabel('Count returned books as read').check()
+  await page.getByRole('button', { name: 'Bring in 250 books' }).click()
+  await page.getByText('250 books joined the shelf').waitFor()
+  assert.equal(await count(), start + 250)
+  await page.getByLabel('Search the shelf').fill('Returned Book 230')
+  await page.getByRole('button', { name: /^Returned Book 230 .*Read by Wren/ }).click()
+  await page.getByText('Kindle Unlimited, borrowed before').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Search the shelf').fill('')
+})
+
+test('the Kindle bookmark says so when Amazon won’t list the returned ones', async () => {
+  await bringIn('Kindle and Kindle Unlimited')
+  const { amazon } = await contentLibrary([kindleItem('B0ONE', 'Only One')], [], { refuses: true })
+  await amazon.getByText('1 book now, 1 from Kindle Unlimited. Amazon wouldn’t list the ones you’ve returned (Amazon said 400).').waitFor()
+  await amazon.close()
+  await page.bringToFront()
+
+  // If Amazon ever renames it again, the reader can say which ones are loans.
+  await page.getByLabel('Or paste it in here').fill(JSON.stringify({ v: 2, items: [kindleItem('B0NEW', 'Newly Named', 'Bookflix', { returned: true })] }))
+  await page.getByText('No Kindle Unlimited loans were found in this list.').waitFor()
+  await page.getByLabel('The book Amazon marks “Bookflix” is a Kindle Unlimited loan').check()
+  await page.getByText('1 book to add.').waitFor()
+  await page.keyboard.press('Escape')
 })
 
 test('nothing went wrong behind the scenes', () => assert.deepEqual(page.troubles, []))
