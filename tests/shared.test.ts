@@ -203,8 +203,8 @@ describe('Kindle', () => {
   })
   it('knows the newer name, and asks about words it has not seen', () => {
     const text = (marks: (string | undefined)[]) => JSON.stringify({ items: marks.map((originType, i) => ({ asin: 'B' + i, title: 'Book ' + i, originType })), ku: [] })
-    const list = parseKindle(text(['KINDLE_PLUS', 'KindlePlus', 'Kindle+', 'KindleUnlimited', 'Prime', 'PURCHASE', undefined]), 1)
-    expect(list.kuNow).toEqual(['B0', 'B1', 'B2', 'B3'])
+    const list = parseKindle(text(['KINDLE_PLUS', 'KindlePlus', 'Kindle+', 'KindleUnlimited', 'Ku', 'Prime', 'PURCHASE', 'ComicsUnlimited', undefined]), 1)
+    expect(list.kuNow).toEqual(['B0', 'B1', 'B2', 'B3', 'B4'])
     expect(list.marks).toEqual([])
     const renamed = text(['Bookflix', 'Bookflix', 'Purchase', undefined])
     expect(parseKindle(renamed, 1).marks).toEqual([{ mark: 'Bookflix', count: 2 }])

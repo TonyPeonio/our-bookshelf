@@ -217,6 +217,8 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
       kind: item.kind, externalId: item.externalId, bookId, url: item.url ?? null, format: item.format ?? null,
       current: item.current ?? true, dueOn: item.dueOn ?? null, seen: fingerprint(item),
     })
+    // Amazon calls it a loan, so it isn't one you bought. Loans were once taken for bought books.
+    if (item.kind === 'ku') sources.delete('kindle\n' + item.externalId)
     if (item.atHome) sources.set('home\n' + bookId, homeSource(bookId))
     for (const reader of item.readers) {
       const merged = mergeReading(readings.get(bookId + reader) ?? null, item)

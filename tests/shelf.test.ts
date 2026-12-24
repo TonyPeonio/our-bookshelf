@@ -245,6 +245,17 @@ describe('importing', () => {
     expect(first.seen!.sources.filter((s) => s.kind === 'ku').map((s) => [s.externalId, s.current])).toEqual([['B1', true], ['B2', false]])
   })
 
+  it('puts right a loan that was taken for a bought book, even under a new title', () => {
+    first.bringIn([row('Emma', { kind: 'kindle', externalId: 'B1', status: null }), row('Persuasion', { kind: 'kindle', externalId: 'B2', status: null })])
+    first.keeper.make({ do: 'edit', id: first.books.find((b) => b.title === 'Emma')!.id, edit: { title: 'Emma, the big one', authors: 'J. Austen' } })
+    const again = () => first.bringIn([row('Emma', { kind: 'ku', externalId: 'B1', current: false }), row('Persuasion', { kind: 'kindle', externalId: 'B2', status: null })], { kuNow: [] })
+    expect(again()).toEqual({ add: 0, update: 1, same: 1, leave: 0 })
+    expect(first.books.map((b) => b.title).sort()).toEqual(['Emma, the big one', 'Persuasion'])
+    expect(first.seen!.sources.map((s) => [s.externalId, s.kind, s.current]).sort()).toEqual([['B1', 'ku', false], ['B2', 'kindle', true]])
+    expect(first.seen!.readings.map((r) => r.status)).toEqual(['read'])
+    expect(again()).toEqual({ add: 0, update: 0, same: 2, leave: 0 })
+  })
+
   it('can be undone', () => {
     first.add('Dune', { book: { title: 'Dune', authors: 'Frank Herbert' } })
     first.bringIn([row('Emma', { atHome: true }), row('Persuasion')], { id: 'one' })

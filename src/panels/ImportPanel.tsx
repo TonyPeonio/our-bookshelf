@@ -386,6 +386,7 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
             </Tick>
           ))}
         </div>
+        {parsed.old && <p className="soft">This list is from an older bookmark, which could miss that a loan had gone back. Press Back for the new one.</p>}
         {!parsed.books.some((b) => b.kind === 'ku') && <p className="soft">No Kindle Unlimited loans were found in this list.</p>}
         <Preview key={[bought, returnedIsRead, reader, ...loanMarks].join()} lib={lib} items={items} kind="ku" extra={{ kuNow: parsed.kuNow }} onBack={() => setParsed(null)} onDone={onDone} />
       </>
@@ -397,8 +398,8 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
       <ol className="steps">
         <li>
           On a computer, drag this to your bookmarks bar:{' '}
-          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle history</a>{' '}
-          If you can’t see the bar, press Ctrl+Shift+B. If you have an older one called “Copy my Kindle shelf”, delete that.
+          <a ref={bookmark} className="btn btn-plain bookmark" draggable onClick={(e) => e.preventDefault()}>Copy my Kindle loans</a>{' '}
+          If you can’t see the bar, press Ctrl+Shift+B. Delete any older one, called “Copy my Kindle history” or “Copy my Kindle shelf”.
         </li>
         <li>Open <a href="https://www.amazon.com/hz/mycd/digital-console/contentlist/booksAll/dateDsc/" target="_blank" rel="noreferrer">your Kindle books on Amazon</a> and sign in if it asks.</li>
         <li>Click the bookmark, wait for it to finish, and press <b>Copy my list</b>.</li>

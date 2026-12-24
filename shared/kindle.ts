@@ -34,8 +34,8 @@ export interface KindleMark {
   count: number
 }
 
-/** Kindle Unlimited has been called Kindle+ since October 2026. */
-const LOAN = /unlimited|kindle.?(plus|\+)/i
+/** Amazon's Content Library says "Ku". Kindle Unlimited has been called Kindle+ since October 2026. */
+const LOAN = /^ku$|kindle.?(unlimited|plus|\+)/i
 /** Library loans come from Libby, and the rest are samples and the dictionaries that arrive with a Kindle. */
 const LEAVE_OUT = /^(publiclibrarylending|personallending|sample|deviceregistration)$/
 
@@ -44,13 +44,16 @@ const CODES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', a
 const plain = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#39|#34);/g, (_, c: string) => CODES[c])
 
 /** Reads what the Kindle helper copied. `loanMarks` are other words that mean Kindle Unlimited, if Amazon renames it again. */
-export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[] } {
+export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] = []): { books: KindleBook[]; kuNow: string[]; marks: KindleMark[]; old: boolean } {
   let rows: KindleRow[]
+  // The second bookmark could take returned loans for books you still have.
+  let old = false
   let ku: string[] = []
   try {
     const data = JSON.parse(text)
     rows = Array.isArray(data) ? data : (data.items ?? data.itemsList)
     if (Array.isArray(data.ku)) ku = data.ku.map(String)
+    old = data.v === 2
     if (!Array.isArray(rows)) throw new Error('no items')
   } catch {
     throw new Error("That isn't a list from the Kindle bookmark. Click the bookmark on Amazon, press Copy my list, then paste here.")
@@ -87,5 +90,5 @@ export function parseKindle(text: string, reader: ReaderId, loanMarks: string[] 
       status: percent >= 95 || r.readStatus === 'READ' ? 'read' : isKu && percent > 0 ? 'reading' : null,
     })
   }
-  return { books, kuNow: books.filter((b) => b.kind === 'ku' && b.current).map((b) => b.externalId), marks: spotted ? [] : [...marks].map(([mark, count]) => ({ mark, count })) }
+  return { books, kuNow: books.filter((b) => b.kind === 'ku' && b.current).map((b) => b.externalId), marks: spotted ? [] : [...marks].map(([mark, count]) => ({ mark, count })), old }
 }

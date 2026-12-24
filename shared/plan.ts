@@ -50,7 +50,9 @@ export function planImport(
   const misread = misreadBooks(books, sources, readings)
   return items.map((item) => {
     const source = known.get(item.kind + '\n' + item.externalId)
-    const found = source?.bookId ?? index.find(item)
+    // Amazon has one number for a book, whether it was borrowed or bought.
+    const twin = item.kind === 'ku' || item.kind === 'kindle' ? known.get((item.kind === 'ku' ? 'kindle' : 'ku') + '\n' + item.externalId) : undefined
+    const found = source?.bookId ?? twin?.bookId ?? index.find(item)
     const wrong = source ? undefined : misread(item)
     const bookId = found ?? wrong
     if (bookId && wrong && wrong !== found && !removed.has(bookId)) {

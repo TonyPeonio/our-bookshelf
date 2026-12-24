@@ -193,7 +193,7 @@ test('the Kindle bookmark asks for the loans by either name when the books aren�
 })
 
 /** A pretend Content Library, answering the way the real page's own requests are answered. */
-async function contentLibrary(now, back, { refuses = false } = {}) {
+async function contentLibrary(now, back, { refuses = false, ignores = false } = {}) {
   const bookmark = await page.locator('a.bookmark').getAttribute('href')
   const amazon = await page.context().newPage()
   const asked = []
@@ -204,7 +204,8 @@ async function contentLibrary(now, back, { refuses = false } = {}) {
     asked.push([form.get('activity'), form.get('csrfToken'), want.itemStatusList.join()].join(' '))
     const returned = want.itemStatusList.includes('Expired')
     if (returned && refuses) return r.fulfill({ status: 400, body: 'no' })
-    const all = returned ? [...now, ...back] : now
+    // Asked for only the active ones, Amazon may send the old loans as well.
+    const all = returned || ignores ? [...now, ...back] : now
     const { startIndex, batchSize } = want.fetchCriteria
     // Neither of these two flags can be trusted on the real page.
     return r.fulfill({ json: { success: false, GetContentOwnershipData: { hasMoreItems: false, numberOfItems: all.length, items: all.slice(startIndex, startIndex + batchSize) } } })
@@ -214,20 +215,24 @@ async function contentLibrary(now, back, { refuses = false } = {}) {
   await amazon.evaluate(decodeURIComponent(bookmark.slice('javascript:'.length)))
   return { amazon, asked }
 }
-const kindleItem = (asin, title, originType = 'KindleUnlimited', more = {}) => ({
-  asin, title, originType, authors: 'Some Writer', bookProducerDetails: [{ role: 'author', name: 'Some Writer' }], productImage: '', readStatus: 'UNREAD', ...more,
+/** Asked for "KindleUnlimited", the real page answers "Ku", and calls a loan that has gone back "Revoked". */
+const kindleItem = (asin, title, originType = 'Ku', more = {}) => ({
+  asin, title, originType, statusFromPlatformSearch: 'Active', authors: 'Some Writer', bookProducerDetails: [{ role: 'author', name: 'Some Writer' }], productImage: '', readStatus: 'UNREAD', ...more,
 })
 
 test('the Kindle bookmark brings in every loan that has gone back', async () => {
-  const now = Array.from({ length: 120 }, (_, i) => kindleItem('B0NOW' + i, 'Held Book ' + (i + 1), i < 20 ? 'KindleUnlimited' : 'Purchase'))
+  const now = Array.from({ length: 120 }, (_, i) => kindleItem('B0NOW' + i, 'Held Book ' + (i + 1), i < 20 ? 'Ku' : 'Purchase'))
+  const gone = { statusFromPlatformSearch: 'Revoked' }
   const back = [
-    ...Array.from({ length: 230 }, (_, i) => kindleItem('B0BACK' + i, 'Returned Book ' + (i + 1))),
-    kindleItem('B0REFUND', 'A Refunded Book', 'Purchase'), kindleItem('B0LIBRARY', 'A Library Book', 'PublicLibraryLending'),
+    ...Array.from({ length: 230 }, (_, i) => kindleItem('B0BACK' + i, 'Returned Book ' + (i + 1), 'Ku', gone)),
+    kindleItem('B0REFUND', 'A Refunded Book', 'Purchase', gone), kindleItem('B0LIBRARY', 'A Library Book', 'PublicLibraryLending', gone),
+    // One was borrowed before and is on loan again. For another, a sample is still there.
+    kindleItem('B0NOW0', 'Held Book 1', 'Ku', gone), kindleItem('B0BACK0', 'Returned Book 1', 'Sample'),
   ]
   await bringIn('Kindle and Kindle Unlimited')
   const { amazon, asked } = await contentLibrary(now, back)
   await amazon.getByText('120 books now, 20 from Kindle Unlimited. Plus 230 loans you’ve returned.').waitFor()
-  assert.deepEqual(asked, [...Array(2).fill('GetContentOwnershipData pretend/token+1= Active'), ...Array(4).fill('GetContentOwnershipData pretend/token+1= Active,Expired')])
+  assert.deepEqual(asked, [...Array(2).fill('GetContentOwnershipData pretend/token+1= Active'), ...Array(8).fill('GetContentOwnershipData pretend/token+1= Active,Expired')])
   await amazon.getByRole('button', { name: 'Copy my list' }).click()
   await amazon.getByText('Copied.').waitFor()
   await amazon.close()
@@ -255,10 +260,20 @@ test('the Kindle bookmark brings in every loan that has gone back', async () => 
   await page.getByLabel('Search the shelf').fill('')
 })
 
+test('the Kindle bookmark knows an old loan even when Amazon lists it with the current ones', async () => {
+  await bringIn('Kindle and Kindle Unlimited')
+  const back = Array.from({ length: 554 }, (_, i) => kindleItem('B0OLD' + i, 'Old Loan ' + i, 'Ku', { statusFromPlatformSearch: 'Revoked' }))
+  const { amazon } = await contentLibrary(Array.from({ length: 20 }, (_, i) => kindleItem('B0NEW' + i, 'New Loan ' + i)), back, { ignores: true })
+  await amazon.getByText(/^20 books now, 20 from Kindle Unlimited\. Plus 554 loans you’ve returned\.$/).waitFor()
+  await amazon.close()
+  await page.bringToFront()
+  await page.keyboard.press('Escape')
+})
+
 test('the Kindle bookmark says so when Amazon won’t list the returned ones', async () => {
   await bringIn('Kindle and Kindle Unlimited')
   const { amazon } = await contentLibrary([kindleItem('B0ONE', 'Only One')], [], { refuses: true })
-  await amazon.getByText('1 book now, 1 from Kindle Unlimited. Amazon wouldn’t list the ones you’ve returned (Amazon said 400).').waitFor()
+  await amazon.getByText('1 book now, 1 from Kindle Unlimited. Amazon wouldn’t list the ones you’ve returned (Amazon said 400). If that’s not right, these are Amazon’s own words for them: Ku Active 1.').waitFor()
   await amazon.close()
   await page.bringToFront()
 

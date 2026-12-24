@@ -28,8 +28,8 @@ export function kindleHelper() {
   const say = (s: string) => {
     words.textContent = s
   }
-  // Amazon renamed Kindle Unlimited to Kindle+ in October 2026, so look for either name.
-  const unlimited = (b: { originType?: string }) => /unlimited|kindle.?(plus|\+)/i.test(b.originType || '')
+  // Amazon is asked for "KindleUnlimited" but answers "Ku". It renamed the whole thing to Kindle+ in October 2026.
+  const unlimited = (b: { originType?: string }) => /^ku$|kindle.?(unlimited|plus|\+)/i.test(b.originType || '')
 
   const offer = (list: object, summary: string) => {
     const text = JSON.stringify(list)
@@ -88,6 +88,8 @@ export function kindleHelper() {
   /* ---- The Content Library: returned loans too ---- */
   type Item = {
     asin: string; title: string; authors?: string; originType?: string; productImage?: string; readStatus?: string
+    /** Active, or Revoked for a loan that has gone back. */
+    statusFromPlatformSearch?: string
     bookProducerDetails?: { role?: string; name?: string }[]
   }
   const pageToken = async () => {
@@ -98,73 +100,104 @@ export function kindleHelper() {
     if (!found) throw new Error('it wants you to sign in')
     return found[1]
   }
-  const contents = async (csrfToken: string, doing: string, which: object) => {
-    const found = new Map<string, Item>()
-    for (let page = 0, start = 0; page < 200; page++) {
-      const res = await fetch('/hz/mycd/digital-console/ajax', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          activity: 'GetContentOwnershipData',
-          activityInput: JSON.stringify({
-            contentType: 'Ebook', contentCategoryReference: 'booksAll', ...which, showSharedContent: true, surfaceType: 'LargeDesktop',
-            fetchCriteria: { sortOrder: 'DESCENDING', sortIndex: 'DATE', startIndex: start, batchSize: 100, totalContentCount: -1 },
-          }),
-          clientId: 'MYCD_WebService',
-          csrfToken,
-        }).toString(),
-      })
-      if (!res.ok) throw new Error('Amazon said ' + res.status)
-      const data = (await res.json()).GetContentOwnershipData
-      if (!data || !Array.isArray(data.items)) throw new Error('the answer made no sense')
-      const before = found.size
-      for (const b of data.items as Item[]) if (b.asin && b.title && !found.has(b.asin)) found.set(b.asin, b)
-      start += data.items.length
-      say(doing + ' ' + found.size + ' so far.')
-      // Amazon's own "is there more" flag can't be trusted, but its total can.
-      if (!data.items.length || (data.numberOfItems ? start >= data.numberOfItems : found.size === before)) break
-      await new Promise((r) => setTimeout(r, 250))
-    }
-    return found
-  }
   const fromContents = async () => {
     say('Reading your Kindle books.')
-    const token = await pageToken()
-    const now = await contents(token, 'Reading the books you have now:', { itemStatusList: ['Active'] })
-    const back = new Map<string, Item>()
-    let trouble = ''
+    const csrfToken = await pageToken()
+    // Amazon lists some books more than once, such as one you borrowed twice, so every different row is kept.
+    const rows = new Map<string, Item>()
+    const seen = new Set<string>()
+    const read = async (which: object) => {
+      const got = new Set<string>()
+      for (let page = 0, start = 0; page < 200; page++) {
+        const res = await fetch('/hz/mycd/digital-console/ajax', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            activity: 'GetContentOwnershipData',
+            activityInput: JSON.stringify({
+              contentType: 'Ebook', contentCategoryReference: 'booksAll', ...which, showSharedContent: true, surfaceType: 'LargeDesktop',
+              fetchCriteria: { sortOrder: 'DESCENDING', sortIndex: 'DATE', startIndex: start, batchSize: 100, totalContentCount: -1 },
+            }),
+            clientId: 'MYCD_WebService',
+            csrfToken,
+          }).toString(),
+        })
+        if (!res.ok) throw new Error('Amazon said ' + res.status)
+        const data = (await res.json()).GetContentOwnershipData
+        if (!data || !Array.isArray(data.items)) throw new Error('the answer made no sense')
+        const before = got.size
+        for (const b of data.items as Item[]) {
+          if (!b.asin || !b.title) continue
+          got.add(b.asin)
+          seen.add(b.asin)
+          const key = [b.asin, b.originType, b.statusFromPlatformSearch].join()
+          if (!rows.has(key)) rows.set(key, b)
+        }
+        start += data.items.length
+        say('Reading your Kindle books and old loans: ' + seen.size + ' so far.')
+        // Amazon's own "is there more" flag can't be trusted, but its total can.
+        if (!data.items.length || (data.numberOfItems ? start >= data.numberOfItems : got.size === before)) break
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      return got
+    }
+
+    const now = await read({ itemStatusList: ['Active'] })
     const kinds = [
       'Purchase', 'PublicLibraryLending', 'PersonalLending', 'Sample', 'ComicsUnlimited', 'KOLL', 'RFFLending', 'Pottermore', 'Prime',
       'Rental', 'DeviceRegistration', 'FreeTrial', 'KindleUnlimited', 'Comixology', 'Sharing',
     ]
-    // The second try names no kinds, in case Amazon has renamed the one we want.
+    let whole = false
+    let trouble = ''
+    // Once by kind and once without, because each can list books that the other leaves out.
     for (const more of [{ originTypes: kinds }, {}]) {
-      if ([...back.values()].some(unlimited)) break
       try {
-        const all = await contents(token, 'Looking through the ones you’ve returned:', { itemStatusList: ['Active', 'Expired'], excludeExpiredItemsFor: [], ...more })
-        for (const [asin, b] of all) if (!now.has(asin)) back.set(asin, b)
-        trouble = ''
+        await read({ itemStatusList: ['Active', 'Expired'], excludeExpiredItemsFor: [], ...more })
+        whole = true
       } catch (e) {
         trouble = (e as Error).message
       }
     }
-    const row = (b: Item, returned: boolean) => {
+
+    /** A loan goes by its own status. Asking for only the active ones can bring back old loans as well. */
+    const gone = (b: Item) => {
+      const status = b.statusFromPlatformSearch || ''
+      if (unlimited(b) && /revoked|expired|returned|ended/i.test(status)) return true
+      return !/^active$/i.test(status) && !now.has(b.asin)
+    }
+    const same = new Map<string, Item[]>()
+    for (const b of rows.values()) same.set(b.asin, [...(same.get(b.asin) || []), b])
+    const items = [...same.values()].map((all) => {
+      // A sample or a library loan of a book shouldn't hide that you've had the real one.
+      const real = all.filter((b) => !/sample|lending|registration/i.test(b.originType || ''))
+      const list = real.length ? real : all
+      const held = list.find((b) => !gone(b))
+      const b = held || list.find(unlimited) || list[0]
       const names = (b.bookProducerDetails || []).filter((p) => /author/i.test(p.role || '') && p.name).map((p) => p.name)
       return {
         asin: b.asin, title: b.title, authors: names.length ? names : (b.authors || '').split(','), originType: b.originType,
-        productUrl: b.productImage, readStatus: b.readStatus, returned,
+        productUrl: b.productImage, readStatus: list.some((x) => x.readStatus === 'READ') ? 'READ' : b.readStatus, returned: !held,
       }
+    })
+
+    const here = items.filter((b) => !b.returned).length
+    const held = items.filter((b) => unlimited(b) && !b.returned).length
+    const back = items.filter((b) => unlimited(b) && b.returned).length
+    let summary = here + (here === 1 ? ' book' : ' books') + ' now, ' + held + ' from Kindle Unlimited. ' +
+      (back ? 'Plus ' + back + (back === 1 ? ' loan' : ' loans') + ' you’ve returned.'
+        : whole ? 'Amazon didn’t list any you’ve returned.'
+        : 'Amazon wouldn’t list the ones you’ve returned (' + trouble + ').')
+    // Nobody can hold more than 20 loans. If this looks wrong, say what Amazon called everything: it helps to fix it, and names no books.
+    if (!back || held > 20) {
+      const words: Record<string, number> = {}
+      for (const b of rows.values()) {
+        const word = (b.originType || 'no kind') + ' ' + (b.statusFromPlatformSearch || 'no status')
+        words[word] = (words[word] || 0) + 1
+      }
+      summary += ' If that’s not right, these are Amazon’s own words for them: ' + Object.keys(words).map((w) => w + ' ' + words[w]).join(', ') + '.'
     }
-    const held = [...now.values()].filter(unlimited).length
-    const gone = [...back.values()].filter(unlimited).length
-    offer(
-      { from: 'bookshelf', v: 2, items: [...[...now.values()].map((b) => row(b, false)), ...[...back.values()].map((b) => row(b, true))] },
-      now.size + (now.size === 1 ? ' book' : ' books') + ' now, ' + held + ' from Kindle Unlimited. ' +
-        (gone ? 'Plus ' + gone + (gone === 1 ? ' loan' : ' loans') + ' you’ve returned.'
-          : trouble ? 'Amazon wouldn’t list the ones you’ve returned (' + trouble + ').'
-          : 'Amazon didn’t list any you’ve returned.'),
-    )
+    offer({ from: 'bookshelf', v: 3, items }, summary)
   }
 
   const run = reader ? fromLibrary : fromContents
