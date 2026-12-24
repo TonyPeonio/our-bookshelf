@@ -69,9 +69,11 @@ export async function openDevice(browser, shelf, { me, storage = {}, known = {},
   const localStorage = Object.entries({ ...(me ? { 'shelf-key': shelf.key, 'shelf-me': String(me) } : {}), ...storage }).map(([name, value]) => ({ name, value }))
   const context = await browser.newContext({ ...options, storageState: { cookies: [], origins: [{ origin: shelf.site, localStorage }] } })
   await context.route(BOOKS + '/**', async (route) => {
-    if (context.offline || context.shelfAway) return route.abort('internetdisconnected')
-    const r = route.request()
+    // Whether it can be reached is settled when it's asked, however long it takes to find out.
+    const away = context.offline || context.shelfAway
     if (context.slow) await new Promise((done) => setTimeout(done, context.slow()))
+    if (away) return route.abort('internetdisconnected').catch(() => {})
+    const r = route.request()
     const a = await shelf.answer(new Request(r.url(), { method: r.method(), headers: { ...r.headers(), origin: shelf.site }, body: r.postData() ?? undefined }))
     await route.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: Buffer.from(await a.arrayBuffer()) }).catch(() => {})
   })

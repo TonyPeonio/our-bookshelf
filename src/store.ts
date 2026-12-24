@@ -166,14 +166,14 @@ async function knock(invited?: string | null) {
 }
 
 export async function startSync() {
-  const look = async () => {
+  const look = async (again = false) => {
     if (!keeper || document.visibilityState !== 'visible') return
     keeper.adopt(await leftBehind())
-    await keeper?.look()
+    await keeper?.look(again)
   }
-  setInterval(look, 20000)
+  setInterval(() => void look(), 20000)
   document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? void look() : void keeper?.send()))
-  window.addEventListener('online', () => void keeper?.send().then(look))
+  window.addEventListener('online', () => void keeper?.send().then(() => look(true)))
   // Changes are kept on the device until they are saved, unless it is too full to keep them.
   window.addEventListener('beforeunload', (e) => !safe && e.preventDefault())
   // An invite opened in a tab that already shows the site only changes the part after the #.

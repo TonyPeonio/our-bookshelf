@@ -90,9 +90,10 @@ export class Keeper {
     this.plan(SOON)
   }
 
-  /** Sees whether the other reader saved anything. */
-  look(): Promise<void> {
+  /** Sees whether the other reader saved anything. `again` doesn't settle for a look that began earlier, which may be about to fail. */
+  look(again = false): Promise<void> {
     if (this.sending) return Promise.resolve()
+    if (again && this.looking) return this.looking.then(() => this.look())
     this.looking ??= this.fetch(false)
       .then(() => this.told.trouble(null))
       .catch((e: unknown) => this.stumble(e))

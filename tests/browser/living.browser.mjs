@@ -173,6 +173,15 @@ test('the shelf still opens when the place that saves the books is down', async 
   tab.context().shelfAway = false
   await lookNow(tab)
   await tab.getByText('The shelf can’t be reached').waitFor({ state: 'detached' })
+
+  // It comes back while the page is still finding out that it was gone.
+  tab.context().shelfAway = true
+  tab.context().slow = () => 600
+  await tab.reload()
+  await tab.getByText('The shelf can’t be reached just now.').waitFor()
+  tab.context().shelfAway = false
+  await lookNow(tab)
+  await tab.getByText('The shelf can’t be reached').waitFor({ state: 'detached', timeout: 8000 })
   await tab.context().close()
 })
 
