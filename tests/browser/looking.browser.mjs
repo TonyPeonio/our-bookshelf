@@ -6,7 +6,7 @@ import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 import writeExcel from 'write-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
+import { lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 /** Where the authors of the sample books are from, as far as this test's Wikidata knows. */
 const FROM = { 'Jane Austen': 'GB', 'J. R. R. Tolkien': 'GB', 'Ursula K. Le Guin': 'US', 'Kazuo Ishiguro': 'JP', 'Peter Wohlleben': 'DE', 'Alexandre Dumas': 'FR' }
@@ -96,6 +96,8 @@ test('the map asks where the other authors are from, and shows everyone', async 
   await page.locator('.look-sum', { hasText: /^\d+ books by authors from 17 countries\.$/ }).waitFor()
   await page.getByRole('button', { name: 'Malta 1' }).waitFor()
   await page.getByRole('button', { name: /^Not sure where \d+/ }).waitFor()
+  // What was looked up is saved together, in up to twenty seconds. This doesn't wait for that.
+  await lookNow(page)
   await saved(shelf, (s) => s.includes('"country":"JP"'), 'the countries')
   assert.equal(page.context().asked.length, 2, 'authors are asked about in two goes, and only once')
   assert.ok(page.context().asked.every((q) => !q.includes('ndrews"')), 'authors the log knows about are not asked about')
