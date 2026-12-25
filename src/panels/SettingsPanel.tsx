@@ -6,6 +6,7 @@ import { exportLibrary } from '../logFile.ts'
 import { lightChoice, setLight, type LightChoice } from '../season.ts'
 import { changeInvite, chooseMe, complain, inviteLink, save, signOut, toast } from '../store.ts'
 import { CardList } from './Cards.tsx'
+import { TakenOff } from './TakenOff.tsx'
 import { ReaderFields, type ReaderDraft } from './Doorway.tsx'
 
 export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose: () => void; onLight: () => void }) {
@@ -58,6 +59,13 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
           </label>
         </div>
       </section>
+      {lib.removed.length > 0 && (
+        <section>
+          <h3>Taken off the shelf</h3>
+          <p className="soft">These stay off when you bring in a list again. Only you can put them back, here or by adding them yourself.</p>
+          <TakenOff books={lib.removed} />
+        </section>
+      )}
       <section>
         <h3>Your books are yours</h3>
         <p className="soft">Save everything as a spreadsheet, whenever you like.</p>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { hasRead, type Card, type FoundBook, type Reader, type ReaderId } from '../../shared/types.ts'
+import { hasRead, type Card, type FoundBook, type Reader, type ReaderId, type RemovedBook } from '../../shared/types.ts'
 import { Button, Panel, Tick } from '../bits.tsx'
 import { calledHere, findSeries, onShelf, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
 import { addSeries, complain, toast, type BookView } from '../store.ts'
@@ -13,10 +13,12 @@ interface Row {
   have?: BookView
   /** There is nothing left to say about this one. */
   done: boolean
+  /** It was here once, and was taken off. */
+  off: boolean
 }
 
 /** Everyone who read a whole series can say so once, instead of scanning every book in it. */
-export function SeriesPanel({ book, books, readers, cards, me, onClose }: { book: BookView; books: BookView[]; readers: Reader[]; cards: Card[]; me: ReaderId | null; onClose: () => void }) {
+export function SeriesPanel({ book, books, removed, readers, cards, me, onClose }: { book: BookView; books: BookView[]; removed: RemovedBook[]; readers: Reader[]; cards: Card[]; me: ReaderId | null; onClose: () => void }) {
   const [answer, setAnswer] = useState<SeriesAnswer | null>(null)
   const [problem, setProblem] = useState('')
   const [tries, setTries] = useState(0)
@@ -52,9 +54,10 @@ export function SeriesPanel({ book, books, readers, cards, me, onClose }: { book
   const [rows, extras] = useMemo(() => {
     const lay = (list: SeriesBook[], of: string): Row[] => {
       const ids = onShelf(list, of, books)
+      const gone = onShelf(list, of, removed)
       return list.map((b, i) => {
         const have = books.find((x) => x.id === ids[i])
-        return { key: of + i, book: b, have, done: !!have && readBy.every((r) => hasRead(have.by[r])) }
+        return { key: of + i, book: b, have, done: !!have && readBy.every((r) => hasRead(have.by[r])), off: !have && !!gone[i] }
       })
     }
     const main = series ? lay(series.books, series.name) : []
@@ -62,9 +65,9 @@ export function SeriesPanel({ book, books, readers, cards, me, onClose }: { book
     const inIt = onShelf(answer?.others ?? [], null, main.map((r, i) => ({ ...r.book, id: String(i), isbn: null, series: null, seriesNo: null })))
     const rest = (answer?.others ?? []).filter((_, i) => inIt[i] === null).map((b) => ({ ...b, main: false }))
     return [main, lay(rest, '').filter((r) => !r.have || (!ids.has(r.have.id) && r.have.id !== book.id))]
-  }, [answer, series, books, readBy, book.id])
+  }, [answer, series, books, removed, readBy, book.id])
 
-  const isOn = (r: Row) => !r.done && (picked[r.key] ?? r.book.main)
+  const isOn = (r: Row) => !r.done && (picked[r.key] ?? (r.book.main && !r.off))
   const shown = series && !more ? rows : [...rows, ...extras]
   const chosen = shown.filter(isOn)
   const add = chosen.filter((r) => !r.have)
@@ -98,6 +101,7 @@ export function SeriesPanel({ book, books, readers, cards, me, onClose }: { book
         const { title, seriesNo, year, main } = r.book
         const about = r.have
           ? readBy.length && r.done ? 'Read' : 'On your shelf'
+          : r.off ? 'You took it off'
           : !series || main || !rows.includes(r) ? year
           : !year ? 'No date yet' : year > new Date().getFullYear() ? `Out in ${year}` : `${year}, extra`
         const inside = (

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import writeExcel from 'write-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { openBrowser, openDevice, picture, startShelf } from './helper.mjs'
+import { fair, openBrowser, openDevice, picture, startShelf } from './helper.mjs'
 
 let shelf, browser, page
 before(async () => {
@@ -242,6 +242,9 @@ test('the Kindle bookmark brings in every loan that has gone back', async () => 
   await page.bringToFront()
   const start = await count()
   await page.getByRole('button', { name: 'Paste my list' }).click()
+  // The bought ones were left out last time, so they are again.
+  await page.getByText('250 books to add.').waitFor()
+  await page.getByLabel('Include books bought on Kindle').check()
   await page.getByText('350 books to add.').waitFor()
   await page.getByLabel('Include books bought on Kindle').uncheck()
   await page.getByText('250 books to add.').waitFor()
@@ -292,6 +295,55 @@ test('the Kindle bookmark counts how often a book was borrowed', async () => {
     await page.locator('.reader-page', { hasText: 'Wren' }).getByText(says, { exact: true }).waitFor()
     await page.keyboard.press('Escape')
   }
+})
+
+test('what you took away stays away when Kindle comes in again', async () => {
+  const list = (borrowed) => JSON.stringify({ v: 4, items: ['Taken Off Tale', 'Unmarked Tale', 'Left Out Tale'].map((title, i) => kindleItem('B0STAY' + i, title, 'Ku', { returned: true, borrowed })) })
+  const paste = async (borrowed) => {
+    await bringIn('Kindle and Kindle Unlimited')
+    await page.getByLabel('Or paste it in here').fill(list(borrowed))
+  }
+  const spine = (title) => page.getByRole('button', { name: new RegExp('^' + title) })
+  const start = await count()
+  await paste(1)
+  await page.getByText('3 books to add.').waitFor()
+  await page.getByLabel('Bring in Left Out Tale').uncheck()
+  await page.getByRole('button', { name: 'Bring in 2 books' }).click()
+  await page.getByText('2 books joined the shelf').waitFor()
+  await spine('Unmarked Tale').click()
+  await page.locator('.reader-page', { hasText: 'Wren' }).getByRole('button', { name: 'Read', exact: true }).click()
+  await page.locator('.reader-page', { hasText: 'Wren' }).getByText('Read once').waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await spine('Taken Off Tale').click()
+  await page.getByRole('button', { name: 'Take off the shelf' }).click()
+  await spine('Taken Off Tale').waitFor({ state: 'detached' })
+  assert.equal(await count(), start + 1)
+
+  await paste(2)
+  await page.getByText('One book you took off the shelf stays off.').waitFor()
+  await page.getByText('left out last time').waitFor()
+  assert.equal(await page.getByLabel('Bring in Left Out Tale').isChecked(), false)
+  await page.getByText('you took its mark away').waitFor()
+  assert.equal(await page.getByLabel('Status of Unmarked Tale').inputValue(), '')
+  assert.equal(await page.getByLabel('Bring in Taken Off Tale').count(), 0)
+  await page.getByRole('button', { name: 'See which' }).click()
+  await page.getByRole('button', { name: 'Put back Taken Off Tale' }).waitFor()
+  await picture(page, 'kindle-stays-off')
+  await fair(page, 'the books that stay off')
+  await page.getByRole('button', { name: 'Bring in 1 book' }).click()
+  await page.getByText('The shelf is up to date').waitFor()
+  assert.equal(await count(), start + 1)
+  await page.getByRole('button', { name: /^Unmarked Tale(?!.*Read by Wren)/ }).waitFor()
+  assert.equal(await spine('Taken Off Tale').count(), 0)
+
+  // The list is in Settings, with a way back.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('heading', { name: 'Taken off the shelf' }).waitFor()
+  await page.getByRole('button', { name: 'Put back Taken Off Tale' }).click()
+  await page.getByRole('heading', { name: 'Taken off the shelf' }).waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Taken Off Tale.*Read by Wren/ }).waitFor()
+  assert.equal(await count(), start + 2)
 })
 
 test('the Kindle bookmark knows an old loan even when Amazon lists it with the current ones', async () => {

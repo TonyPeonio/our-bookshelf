@@ -204,7 +204,7 @@ function Home() {
       {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} onSeries={setSeriesOf} />}
       {open?.name === 'import' && <ImportPanel lib={lib} start={open.from} onClose={() => setOpen(null)} />}
       {open?.name === 'settings' && <SettingsPanel lib={lib} onClose={() => setOpen(null)} onLight={() => setLight(lightNow())} />}
-      {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} readers={lib.readers} cards={lib.cards} me={lib.me} onClose={() => setSeriesOf(null)} />}
+      {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} removed={lib.removed} readers={lib.readers} cards={lib.cards} me={lib.me} onClose={() => setSeriesOf(null)} />}
     </>
   )
 }

@@ -88,7 +88,7 @@ describe('books that don’t say which series they are in', () => {
   })
 
   const saved = (series: string | null, seriesNo: string | null = null) =>
-    act({ version: 1, rev: 1, name: '', libbyUrl: null, readers: [], cards: [], readings: [], sources: [], books: [{ ...book('Tidewater', 'Ada Finch', series, seriesNo), importId: null, removedAt: null }] } as ShelfFile, {
+    act({ version: 1, rev: 1, name: '', libbyUrl: null, readers: [], cards: [], unmarked: [], skipped: [], readings: [], sources: [], books: [{ ...book('Tidewater', 'Ada Finch', series, seriesNo), importId: null, removedAt: null }] } as ShelfFile, {
       do: 'inSeries', of: { Tidewater: { series: ROAD, seriesNo: '1' } },
     }).file!.books.map((b) => [b.series, b.seriesNo])[0]
   it('never lose what someone wrote down, or took out', () => {

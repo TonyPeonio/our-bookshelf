@@ -1,10 +1,8 @@
 // Counting how often a book was read, and adding a whole series at once.
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import { createRequire } from 'node:module'
 import { after, afterEach, before, test } from 'node:test'
 import { fillShelf } from '../demo.mjs'
-import { openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
+import { fair, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 const known = {
   9780306406157: { title: 'Tidewater', authors: 'Ada Finch', pages: 300 },
@@ -42,17 +40,6 @@ const count = async () => Number((await page.locator('.count').innerText()).matc
 const type = async (isbn, p = page) => {
   await p.getByLabel('Or type the number under the barcode').fill(isbn)
   await p.locator('.type-isbn button').click()
-}
-const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
-const fair = async (p, what) => {
-  await p.waitForTimeout(400)
-  const tools = await p.context().newCDPSession(p)
-  await tools.send('Runtime.evaluate', { expression: axe })
-  const found = await p.evaluate(async () => {
-    const { violations } = await globalThis.axe.run([...document.querySelectorAll('dialog[open]')].at(-1), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })
-    return violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ') + ' ' + (n.any[0]?.message ?? '')).join(', ')}`)
-  })
-  assert.deepEqual(found, [], what)
 }
 
 test('a book says how often it was read, and the count can be changed', async () => {
@@ -146,6 +133,23 @@ test('it can be for the other reader, for both, or for a book at home', async ()
   await page.getByRole('button', { name: 'Add the whole series' }).click()
   await panel.locator('.have', { hasText: 'Nightjar' }).getByText('Read').waitFor()
   assert.equal(await panel.locator('.series-list input').count(), 1)
+})
+
+test('a book you took off isn’t added again with the rest', async () => {
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await spine('Hollow Hill').click()
+  await page.getByRole('button', { name: 'Take off the shelf' }).click()
+  await spine('Hollow Hill').waitFor({ state: 'detached' })
+  await spine('Tidewater').click()
+  await page.getByRole('button', { name: 'Add the whole series' }).click()
+  const row = page.locator('.series-panel li', { hasText: 'Hollow Hill' })
+  await row.getByText('You took it off').waitFor()
+  assert.equal(await row.locator('input').isChecked(), false)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Put it back' }).click()
+  await spine('Hollow Hill').waitFor()
 })
 
 test('when nobody knows the series, its author’s other books are there to pick from', async () => {

@@ -397,6 +397,13 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .preview-book { flex: 1; display: grid; min-width: 0; line-height: 1.25; }
 .preview-book > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-list select { width: 142px; flex: none; padding: 4px 8px; }
+.taken-off { list-style: none; margin: 0 0 6px; padding: 0; max-height: 40vh; overflow: auto; }
+.taken-off li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 0; border-top: 1px solid var(--paper-edge); }
+.taken-off li > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.taken-off small { display: block; }
+.taken-off .link { flex: none; }
+.staying-off { margin-bottom: 10px; }
+.staying-off p { margin: 0; color: var(--ink-soft); }
 .series-who { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 8px 0 10px; }
 .series-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; border-block: 2px solid var(--paper-edge); }
 .series-list li { border-top: 1px solid var(--paper-edge); }

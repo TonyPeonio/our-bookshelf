@@ -3,7 +3,7 @@ import type { Book, Card, FoundBook, ImportItem, Library, Reader, ReaderId, Read
 import { cardOf, freeColour } from './home/cards.ts'
 import { safeCoverUrl } from './home/covers.ts'
 import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
-import type { Change, Outcome, ShelfFile, WholeSeries } from './home/file.ts'
+import { leaveUnmarked, planFor, takenOff, type Change, type Outcome, type ShelfFile, type WholeSeries } from './home/file.ts'
 import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
 import { lengths } from './shelf/length.ts'
@@ -68,6 +68,7 @@ function toLibrary(f: ShelfFile, me: ReaderId | null): Library {
   const { rev, name, libbyUrl, readers } = f
   return {
     rev, name, libbyUrl, me, readers, cards: f.cards.filter((c) => !c.gone),
+    removed: off.size ? takenOff(f) : [], skipped: f.skipped,
     books: off.size ? f.books.filter((b) => !off.has(b.id)) : f.books, readings: onShelf(f.readings), sources: onShelf(f.sources),
   }
 }
@@ -302,7 +303,12 @@ export function removeBook(book: Book) {
   toast({ title: 'Taken off the shelf', text: book.title, action: { label: 'Put it back', run: () => save({ do: 'putBack', id: book.id }) } })
 }
 
-export function bringIn(items: ImportItem[], extra: { kuNow?: string[]; libbyUrl?: string } = {}) {
+/** What bringing these in would do. It asks the same way as the import itself, so the two always agree. */
+export const planned = (items: ImportItem[]) => planFor(keeper!.shelf!, items)
+/** The same items, without the marks that were taken away here. */
+export const asLeft = (items: ImportItem[]) => leaveUnmarked(keeper!.shelf!, items)
+
+export function bringIn(items: ImportItem[], extra: { kuNow?: string[]; libbyUrl?: string; skipped?: string[] } = {}) {
   const id = crypto.randomUUID()
   return { counts: save({ do: 'import', id, at: Date.now(), by: me(), items, ...extra }), undo: () => save({ do: 'undoImport', id }) }
 }

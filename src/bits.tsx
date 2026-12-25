@@ -15,6 +15,21 @@ const ICONS = {
 } as const
 export type IconName = keyof typeof ICONS
 
+/** What was chosen last time on this device. */
+export const remember = <T,>(key: string, start: T) => {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? start
+  } catch {
+    return start
+  }
+}
+/** Like useState, but the choice is still there next time. */
+export function useKept<T>(key: string, start: T) {
+  const [value, setValue] = useState<T>(() => remember(key, start))
+  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value])
+  return [value, setValue] as const
+}
+
 export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   const d = ICONS[name].flatMap((row, y) => [...row.matchAll(/#+/g)].map((m) => `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`)).join('')
   return (

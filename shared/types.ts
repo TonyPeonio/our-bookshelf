@@ -44,6 +44,11 @@ export interface Book {
   lookedUpAt: number | null
 }
 
+/** Taken off the shelf, and remembered so that it stays off. */
+export interface RemovedBook extends Book {
+  removedAt: number
+}
+
 export interface Reading {
   bookId: string
   readerId: ReaderId
@@ -80,6 +85,10 @@ export interface Library {
   readers: Reader[]
   cards: Card[]
   books: Book[]
+  /** Newest first. */
+  removed: RemovedBook[]
+  /** Rows of a list that were left out of the last import. */
+  skipped: string[]
   readings: Reading[]
   sources: Source[]
 }
@@ -108,6 +117,8 @@ export interface ImportItem extends FoundBook {
   /** Who this row is about. */
   readers: ReaderId[]
   status?: Status | null
+  /** A reader said not to mark it the way the list does. */
+  unmark?: boolean
   startedOn?: string | null
   finishedOn?: string | null
   rating?: number | null

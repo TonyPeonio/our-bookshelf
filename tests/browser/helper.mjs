@@ -1,7 +1,9 @@
 // Serves the built site from a folder, the way GitHub Pages does, and opens it in Edge or Chrome.
 // The program that saves the books is the real one too, but it runs right here.
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
@@ -125,4 +127,17 @@ export async function picture(page, name) {
   if (!PICTURES) return
   await page.waitForTimeout(400)
   await page.screenshot({ path: path.join(PICTURES, name + '.png') })
+}
+
+const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
+/** Asks axe about the open dialog. It goes in by the back door, so the page's own rules about scripts stay on. */
+export const fair = async (p, what) => {
+  await p.waitForTimeout(400)
+  const tools = await p.context().newCDPSession(p)
+  await tools.send('Runtime.evaluate', { expression: axe })
+  const found = await p.evaluate(async () => {
+    const { violations } = await globalThis.axe.run([...document.querySelectorAll('dialog[open]')].at(-1), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+    return violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ') + ' ' + (n.any[0]?.message ?? '')).join(', ')}`)
+  })
+  assert.deepEqual(found, [], what)
 }

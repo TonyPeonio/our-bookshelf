@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toIsbn13 } from '../../shared/isbn.ts'
 import { ShelfIndex } from '../../shared/match.ts'
 import type { FoundBook, Library, ReaderId } from '../../shared/types.ts'
-import { Button, Panel, Tick } from '../bits.tsx'
+import { Button, Panel, remember, Tick, useKept } from '../bits.tsx'
 import { coverSrc } from '../home/covers.ts'
 import { lookupIsbn, searchBooks } from '../home/lookup.ts'
 import { addBook as shelve, save } from '../store.ts'
@@ -18,18 +18,10 @@ interface Added {
   why?: string
 }
 
-const remember = <T,>(key: string, start: T) => {
-  try {
-    return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? start
-  } catch {
-    return start
-  }
-}
-
 export function AddPanel({ lib, start, onClose, onAdded, onSeries }: { lib: Library; start: 'scan' | 'search'; onClose: () => void; onAdded: (id: string) => void; onSeries: (id: string) => void }) {
   const [tab, setTab] = useState(start)
-  const [home, setHome] = useState(() => remember('add-home', true))
-  const [readBy, setReadBy] = useState<ReaderId[]>(() => remember('add-read', []))
+  const [home, setHome] = useKept('add-home', true)
+  const [readBy, setReadBy] = useKept<ReaderId[]>('add-read', [])
   const [cardId, setCardId] = useState<string | null>(() => remember('add-card', null))
   // A borrowed book goes back, so it isn't at home unless you say that you have one too.
   const [homeToo, setHomeToo] = useState(false)
@@ -39,8 +31,6 @@ export function AddPanel({ lib, start, onClose, onAdded, onSeries }: { lib: Libr
   const [list, setList] = useState<Added[]>([])
   const [typing, setTyping] = useState<{ title: string; isbn: string } | null>(null)
   const nextKey = useRef(0)
-  useEffect(() => localStorage.setItem('add-home', JSON.stringify(home)), [home])
-  useEffect(() => localStorage.setItem('add-read', JSON.stringify(readBy)), [readBy])
   useEffect(() => localStorage.setItem('add-card', JSON.stringify(card)), [card])
 
   const options = useRef({ atHome, readBy, card })

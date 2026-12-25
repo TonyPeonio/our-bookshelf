@@ -9,7 +9,7 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **Add a whole series at once** from any one of its books, if you've read them all and don't want to scan each one.
 - **Authors and series stand together.** The books of a series are a matched set, in one colour and numbered in reading order.
 - **Count how often you've read a book,** and line the shelf up by it.
-- **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
+- **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in. Books you took off the shelf stay off.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
 - **Note which library card you used** for a borrowed book. Loans from Libby can say so themselves.
 - **See where your books come from** on a map of the world, by the country of the author.
@@ -61,6 +61,12 @@ Amazon has no official way to connect. This uses a small bookmark that you click
 It relies on the way Amazon's own page works, so it could stop working if Amazon changes that page. Amazon doesn't offer or support this, so check that you are comfortable with its terms of use.
 
 Amazon doesn't say how often you read a book. The nearest it gets is a loan you borrowed again on another day. The bookmark counts those, and you can choose to count each one as another read.
+
+## Taking books off
+
+A book you take off the shelf is remembered, so it stays off when you bring in Kindle, Libby or a book log again. Before anything comes in, the page says how many books stay off, and **See which** lists them. The whole list is in **Settings** under **Taken off the shelf**, with **Put back** next to each book. Scanning or adding the book yourself puts it back too.
+
+The same goes for smaller things. A **Read** mark you took away, a book you left out of the last import and a library card you took from a book don't come back by themselves. A book log is written by hand, so when its row changes, what the row says counts again.
 
 ## Library cards
 

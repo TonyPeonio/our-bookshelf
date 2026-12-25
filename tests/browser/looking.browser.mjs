@@ -1,12 +1,10 @@
 // The map, the timeline, and a book log with more than one list in it.
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 import writeExcel from 'write-excel-file/node'
 import { fillShelf } from '../demo.mjs'
-import { lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
+import { fair, lookNow, openBrowser, openDevice, picture, saved, startShelf } from './helper.mjs'
 
 /** Where the authors of the sample books are from, as far as this test's Wikidata knows. */
 const FROM = { 'Jane Austen': 'GB', 'J. R. R. Tolkien': 'GB', 'Ursula K. Le Guin': 'US', 'Kazuo Ishiguro': 'JP', 'Peter Wohlleben': 'DE', 'Alexandre Dumas': 'FR' }
@@ -39,18 +37,6 @@ const open = async (name, p = page) => {
 const close = async (p = page) => {
   await p.keyboard.press('Escape')
   await p.getByRole('dialog').waitFor({ state: 'detached' })
-}
-const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
-/** Asks axe about the open dialog. It goes in by the back door, so the page's own rules about scripts stay on. */
-const fair = async (p, what) => {
-  await p.waitForTimeout(400)
-  const tools = await p.context().newCDPSession(p)
-  await tools.send('Runtime.evaluate', { expression: axe })
-  const found = await p.evaluate(async () => {
-    const { violations } = await globalThis.axe.run([...document.querySelectorAll('dialog[open]')].at(-1), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })
-    return violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ') + ' ' + (n.any[0]?.message ?? '')).join(', ')}`)
-  })
-  assert.deepEqual(found, [], what)
 }
 
 const _ = null

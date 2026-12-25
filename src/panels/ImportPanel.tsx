@@ -3,7 +3,7 @@ import { parseKindle } from '../../shared/kindle.ts'
 import { parseLibby } from '../../shared/libby.ts'
 import { FIELDS, inOneList, logToItems, openLog, samples, titlesIn, type Field, type LogSheet, type Mapping } from '../../shared/log.ts'
 import type { Library, ReaderId, Status } from '../../shared/types.ts'
-import { Button, Choice, Panel, Tick } from '../bits.tsx'
+import { Button, Choice, Panel, Tick, useKept } from '../bits.tsx'
 import { kindleBookmark } from '../kindleHelper.ts'
 import { canLink, linkedLog, linkLog, pickLog, readWorkbook, unlinkLog, WAY, type LinkedLog } from '../logFile.ts'
 import { libbyTimeline } from '../store.ts'
@@ -264,7 +264,7 @@ function FromLibby({ lib, onBack, onDone }: StepProps) {
   const [text, setText] = useState<string | null>(null)
   const [fromUrl, setFromUrl] = useState(false)
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
-  const [returnedIsRead, setReturnedIsRead] = useState(true)
+  const [returnedIsRead, setReturnedIsRead] = useKept('libby-returned', true)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
@@ -340,10 +340,10 @@ function FromKindle({ lib, onBack, onDone }: StepProps) {
   const [text, setText] = useState('')
   const [parsed, setParsed] = useState<ReturnType<typeof parseKindle> | null>(null)
   const [reader, setReader] = useState<ReaderId>(lib.me ?? 1)
-  const [bought, setBought] = useState(true)
-  const [returnedIsRead, setReturnedIsRead] = useState(true)
-  const [againIsRead, setAgainIsRead] = useState(true)
-  const [loanMarks, setLoanMarks] = useState<string[]>([])
+  const [bought, setBought] = useKept('kindle-bought', true)
+  const [returnedIsRead, setReturnedIsRead] = useKept('kindle-returned', true)
+  const [againIsRead, setAgainIsRead] = useKept('kindle-again', true)
+  const [loanMarks, setLoanMarks] = useKept<string[]>('kindle-loans', [])
   const [problem, setProblem] = useState('')
   const bookmark = useRef<HTMLAnchorElement>(null)
   // React refuses javascript: links, rightly. This one is ours, and only ever dragged to the bookmarks bar.
