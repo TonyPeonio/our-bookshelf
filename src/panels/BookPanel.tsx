@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { COUNTRIES, countryName } from '../../shared/countries.ts'
 import { parseDay, sayDay } from '../../shared/dates.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
-import { hasRead, sayTimes, SOURCE_WORDS, STATUS_WORDS, timesRead, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
+import { hasRead, sayTimes, SOURCE_WORDS, STATUS_WORDS, timesRead, type Card, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
 import { Button, Charm, HeartsInput, Panel, RibbonMark, Tick } from '../bits.tsx'
 import { Cover } from '../shelf/Cover.tsx'
 import { clothFor, CLOTHS } from '../shelf/palette.ts'
-import { dressSeries, editBook, removeBook, saveReading, setHome, toast, type BookView } from '../store.ts'
+import { dressSeries, editBook, removeBook, saveReading, setBorrowed, setHome, toast, type BookView } from '../store.ts'
+import { CardPockets } from './Cards.tsx'
 
 const today = () => {
   const d = new Date()
@@ -186,7 +187,7 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
   )
 }
 
-export function BookPanel({ book, readers, me, onSeries, onClose }: { book: BookView; readers: Reader[]; me: number | null; onSeries: (id: string) => void; onClose: () => void }) {
+export function BookPanel({ book, readers, cards, me, onSeries, onClose }: { book: BookView; readers: Reader[]; cards: Card[]; me: number | null; onSeries: (id: string) => void; onClose: () => void }) {
   const [editing, setEditing] = useState(false)
   const home = book.sources.some((s) => s.kind === 'home')
   // Two logs can both mention a book. Say each different thing once.
@@ -233,6 +234,10 @@ export function BookPanel({ book, readers, me, onSeries, onClose }: { book: Book
                     </li>
                   ))}
                 </ul>
+                <CardPockets
+                  cards={cards} chosen={book.lent.map((c) => c.id)} label="Borrowed with" first="Add the library card you used"
+                  onPick={(id, yes) => void setBorrowed(book.id, id, yes)}
+                />
                 <p className="look">
                   Look for it on{' '}
                   <a href={`https://www.overdrive.com/search?q=${query}`} target="_blank" rel="noreferrer">Libby’s catalogue</a> or{' '}

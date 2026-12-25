@@ -28,7 +28,8 @@ export const SHOW = {
   ku: 'Kindle Unlimited',
   kindle: 'On Kindle',
 } as const
-export type Show = keyof typeof SHOW
+/** One of those, or the books borrowed with one library card. */
+export type Show = keyof typeof SHOW | `card:${string}`
 
 export interface Filter {
   text: string
@@ -54,7 +55,7 @@ export function filterBooks(books: BookView[], f: Filter): BookView[] {
       case 'unread':
         return !readByAny(b)
       default:
-        return b.sources.some((s) => s.kind === f.show)
+        return f.show.startsWith('card:') ? b.lent.some((c) => 'card:' + c.id === f.show) : b.sources.some((s) => s.kind === f.show)
     }
   })
 }

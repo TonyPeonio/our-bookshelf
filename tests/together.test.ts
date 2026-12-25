@@ -9,7 +9,7 @@ let n = 0
 /** A book. The ones made later were added later. */
 const book = (title: string, authors: string, series: string | null = null, seriesNo: string | null = null, more: Partial<BookView> = {}): BookView => ({
   id: title, title, authors, series, seriesNo, isbn: null, year: null, coverUrl: null, spine: null, pages: null, genre: null, country: null, addedBy: null, addedAt: ++n, lookedUpAt: null,
-  by: {}, sources: [], loved: false, ...more,
+  by: {}, sources: [], lent: [], loved: false, ...more,
 })
 const read = (finishedOn: string | null, times: number | null = null) => ({ by: { 1: { bookId: '', readerId: 1 as const, status: 'read' as const, startedOn: null, finishedOn, rating: null, note: null, times } } })
 const lines = (books: BookView[], how: Arrange) => arrangeBooks(books, how, 1).map((g) => (g.label ? g.label + ': ' : '') + g.books.map((b) => b.title).join(', '))
@@ -88,7 +88,7 @@ describe('books that don’t say which series they are in', () => {
   })
 
   const saved = (series: string | null, seriesNo: string | null = null) =>
-    act({ version: 1, rev: 1, name: '', libbyUrl: null, readers: [], readings: [], sources: [], books: [{ ...book('Tidewater', 'Ada Finch', series, seriesNo), importId: null, removedAt: null }] } as ShelfFile, {
+    act({ version: 1, rev: 1, name: '', libbyUrl: null, readers: [], cards: [], readings: [], sources: [], books: [{ ...book('Tidewater', 'Ada Finch', series, seriesNo), importId: null, removedAt: null }] } as ShelfFile, {
       do: 'inSeries', of: { Tidewater: { series: ROAD, seriesNo: '1' } },
     }).file!.books.map((b) => [b.series, b.seriesNo])[0]
   it('never lose what someone wrote down, or took out', () => {

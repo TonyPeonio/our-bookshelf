@@ -22,6 +22,8 @@ export interface Step {
   bookId: string
   /** The same row of the log, on the shelf under the wrong author's name. */
   misread?: string
+  /** Everything but the library was known already, so what each of you made of the book is left alone. */
+  onlyCards?: boolean
 }
 
 /** Everything the import says about a row, so an untouched row can be skipped next time. */
@@ -32,6 +34,7 @@ export function fingerprint(i: ImportItem): string {
       i.status ?? '', i.startedOn ?? '', i.finishedOn ?? '', i.rating ?? '', i.note ?? '', i.current ?? true,
       i.dueOn ?? '', i.atHome ?? false, ...(i.country ? [i.country] : []),
       ...(i.times ? ['x' + i.times] : []),
+      ...(i.libraries?.length ? ['at', ...i.libraries] : []),
     ]),
   ).toString(36)
 }
@@ -67,7 +70,8 @@ export function planImport(
     }
     if (removed.has(bookId)) return { do: 'leave', item, bookId }
     if (source && source.seen === fingerprint(item)) return { do: 'same', item, bookId }
-    return { do: 'update', item, bookId }
+    const onlyCards = !!source && !!item.libraries?.length && source.seen === fingerprint({ ...item, libraries: [] })
+    return { do: 'update', item, bookId, ...(onlyCards && { onlyCards }) }
   })
 }
 

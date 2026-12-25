@@ -14,6 +14,7 @@ interface LibbyEvent {
   details: string
   coverUrl: string | null
   format: string
+  library: string
   url: string | null
 }
 
@@ -43,6 +44,7 @@ function fromJson(text: string): LibbyEvent[] {
       details: str(e.details),
       coverUrl: https(rec(e.cover).url),
       format: str(rec(e.cover).format),
+      library: (str(rec(e.library).text) || str(rec(e.library).name) || str(e.library)).trim(),
       url: https(rec(e.title).url),
     }
   })
@@ -53,7 +55,7 @@ function fromCsv(text: string): LibbyEvent[] {
   const at = (re: RegExp) => head.findIndex((h) => re.test(h.trim()))
   const col = {
     title: at(/^title/i), author: at(/author/i), isbn: at(/isbn/i), time: at(/timestamp|date|time/i), activity: at(/activity|event/i),
-    details: at(/detail/i), cover: at(/cover/i), format: at(/format/i),
+    details: at(/detail/i), cover: at(/cover/i), format: at(/format/i), library: at(/library/i),
   }
   if (col.title < 0 || col.activity < 0) throw new Error('not a timeline')
   return rows.map((r) => {
@@ -62,7 +64,7 @@ function fromCsv(text: string): LibbyEvent[] {
     const day = /^\d{12,}$/.test(stamp) ? localDay(new Date(Number(stamp))) : parseDay(stamp)
     return {
       title: cell(col.title), author: cell(col.author), isbn: toIsbn13(cell(col.isbn)), day, at: Date.parse(stamp) || Date.parse(day ?? '') || 0,
-      activity: cell(col.activity), details: cell(col.details), coverUrl: https(cell(col.cover)), format: cell(col.format), url: null,
+      activity: cell(col.activity), details: cell(col.details), coverUrl: https(cell(col.cover)), format: cell(col.format), library: cell(col.library), url: null,
     }
   })
 }
@@ -99,6 +101,8 @@ export function parseLibby(text: string, reader: ReaderId, today = localDay(new 
       const until = dueOn ?? (latestLoan?.at ? localDay(new Date(latestLoan.at + 21 * 86400000)) : '')
       const current = !!latestLoan && !back && until >= today
       const returned = (loans.length > 0 || backs.length > 0) && !current
+      // Waiting for a book at a library isn't borrowing it there.
+      const libraries = [...new Set([...loans, ...backs].map((e) => e.library).filter(Boolean))]
       const any = <K extends keyof LibbyEvent>(k: K) => list.find((e) => e[k])?.[k] ?? null
       return {
         at: last.at,
@@ -112,6 +116,7 @@ export function parseLibby(text: string, reader: ReaderId, today = localDay(new 
           url: any('url'),
           format: /audio/i.test(last.format) ? 'Audiobook' : 'Ebook',
           readers: [reader],
+          ...(libraries.length && { libraries }),
           current,
           dueOn: current ? dueOn : null,
           returned,

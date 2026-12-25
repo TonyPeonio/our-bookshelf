@@ -53,7 +53,7 @@ describe('the books of a series are a matched set', () => {
   })
   it('wears what a reader chose, the next book of it too', () => {
     const books = run('Road', 'Ada Finch', 3, { spine: 'navy' })
-    const file = { version: 1, rev: 1, name: '', libbyUrl: null, readers: [], readings: [], sources: [], books: books.map((b) => ({ ...b, importId: null, removedAt: null })) } as ShelfFile
+    const file = { version: 1, rev: 1, name: '', libbyUrl: null, readers: [], cards: [], readings: [], sources: [], books: books.map((b) => ({ ...b, importId: null, removedAt: null })) } as ShelfFile
     const dyed = act(file, { do: 'dress', ids: books.map((b) => b.id), spine: 'rose' }).file!.books
     expect(clothOf([...dyed, book('Road 4', 'Ada Finch', 'Road', '4', { spine: 'navy' })], 'Road 4')).toBe('rose')
     expect(dyed.map((b) => b.spine), 'and gets its own back on leaving').toEqual(['navy', 'navy', 'navy'])

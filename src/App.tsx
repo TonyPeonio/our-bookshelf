@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { hasRead, type ReaderId } from '../shared/types.ts'
-import { Button, Charm, Choice, Icon, RibbonMark } from './bits.tsx'
+import { Button, Charm, Choice, Icon, RibbonMark, useTopPanel } from './bits.tsx'
 import { useSeriesNames, useTidying } from './details.ts'
 import { logNews } from './logFile.ts'
 import { AddPanel } from './panels/AddPanel.tsx'
@@ -42,7 +43,7 @@ function Home() {
   const books = useViews()
   const [text, setText] = useState('')
   const [who, setWho] = useState<ReaderId[]>([])
-  const [show, setShow] = useState<Show>('all')
+  const [picked, setShow] = useState<Show>('all')
   const [arrange, setArrange] = useState<Arrange>(() => (localStorage.getItem('arrange') as Arrange) || 'newest')
   // The installed app has a "Scan a book" shortcut, which opens /?do=scan.
   const [open, setOpen] = useState<Open>(() => (new URLSearchParams(location.search).get('do') === 'scan' ? { name: 'add', tab: 'scan' } : null))
@@ -50,6 +51,9 @@ function Home() {
   const [seriesOf, setSeriesOf] = useState<string | null>(null)
   const [freshId, setFreshId] = useState<string | null>(null)
   const [light, setLight] = useState<Light>(lightNow())
+  const shows = useMemo(() => ({ ...SHOW, ...Object.fromEntries(lib.cards.map((c) => ['card:' + c.id, c.name])) }) as Record<Show, string>, [lib.cards])
+  // The card may have been taken away since.
+  const show = picked in shows ? picked : 'all'
   const tidying = useTidying()
   useSeriesNames()
 
@@ -145,7 +149,7 @@ function Home() {
             )
           })}
         </div>
-        <Choice hideLabel label="Show" value={show} options={SHOW} onChange={setShow} />
+        <Choice hideLabel label="Show" value={show} options={shows} onChange={setShow} />
         <Choice
           hideLabel label="Arrange" value={arrange} options={ARRANGE}
           onChange={(v) => {
@@ -196,21 +200,24 @@ function Home() {
 
       {open?.name === 'map' && <WorldMap books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
       {open?.name === 'timeline' && <Timeline books={books} readers={lib.readers} onOpen={setBookId} onClose={() => setOpen(null)} />}
-      {book && <BookPanel key={book.id} book={book} readers={lib.readers} me={lib.me} onSeries={setSeriesOf} onClose={() => setBookId(null)} />}
+      {book && <BookPanel key={book.id} book={book} readers={lib.readers} cards={lib.cards} me={lib.me} onSeries={setSeriesOf} onClose={() => setBookId(null)} />}
       {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} onSeries={setSeriesOf} />}
       {open?.name === 'import' && <ImportPanel lib={lib} start={open.from} onClose={() => setOpen(null)} />}
       {open?.name === 'settings' && <SettingsPanel lib={lib} onClose={() => setOpen(null)} onLight={() => setLight(lightNow())} />}
-      {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} readers={lib.readers} me={lib.me} onClose={() => setSeriesOf(null)} />}
+      {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} readers={lib.readers} cards={lib.cards} me={lib.me} onClose={() => setSeriesOf(null)} />}
     </>
   )
 }
 
 function Toasts() {
   const toasts = useStore((s) => s.toasts)
-  return (
+  // Inside the open dialog, or else its buttons couldn't be pressed.
+  const panel = useTopPanel()
+  const notices = (
     <div className="toasts" role="status" aria-live="polite" popover="manual" ref={(el) => {
       // The top layer is a stack. Re-opening puts notices above any dialog that opened since.
-      if (!el) return
+      // And when a dialog closes, they move out of it a moment later.
+      if (!el?.isConnected) return
       if (el.matches(':popover-open')) el.hidePopover()
       if (toasts.length) el.showPopover()
     }}>
@@ -236,4 +243,5 @@ function Toasts() {
       ))}
     </div>
   )
+  return panel ? createPortal(notices, panel) : notices
 }

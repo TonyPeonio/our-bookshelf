@@ -35,7 +35,13 @@ export const demoSetup = {
   readers: [{ name: 'Wren', ribbon: 'berry', charm: 'leaf' }, { name: 'Rowan', ribbon: 'honey', charm: 'moon' }],
 }
 
-const samples = () => [1, 2].map((reader) => ({ do: 'import', id: 'demo-' + reader, at: Date.now() - 9e8, by: reader, items: demoItems(reader) }))
+const samples = () => [
+  ...[1, 2].map((reader) => ({ do: 'import', id: 'demo-' + reader, at: Date.now() - 9e8, by: reader, items: demoItems(reader) })),
+  { do: 'card', card: { id: 'town', name: 'Town library', colour: 'lagoon' } },
+  { do: 'card', card: { id: 'college', name: 'College library', colour: 'barn' } },
+  // Every third book isn't at home.
+  ...books.flatMap((_, i) => (i % 3 ? [] : [{ do: 'borrowed', id: 'demo-1-' + i, card: i % 2 ? 'town' : 'college', yes: true }])),
+]
 
 /** Puts up the sample shelf, or one with books of your choosing, with an invite of its own. */
 export function fillShelf(home, books = samples()) {

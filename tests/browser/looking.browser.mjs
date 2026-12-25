@@ -92,7 +92,8 @@ test('the map asks where the other authors are from, and shows everyone', async 
   await open('Map')
   await page.getByText('Finding out where').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Japan 3' }).waitFor()
-  assert.match(await page.locator('.look-sum').innerText(), /^\d+ books by authors from 17 countries\.$/)
+  // The second lot of answers can take a moment to show.
+  await page.locator('.look-sum', { hasText: /^\d+ books by authors from 17 countries\.$/ }).waitFor()
   await page.getByRole('button', { name: 'Malta 1' }).waitFor()
   await page.getByRole('button', { name: /^Not sure where \d+/ }).waitFor()
   await saved(shelf, (s) => s.includes('"country":"JP"'), 'the countries')

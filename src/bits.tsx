@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { RIBBONS, type CharmName, type Reader, type RibbonColour } from '../shared/types.ts'
 
 const ICONS = {
@@ -11,6 +11,7 @@ const ICONS = {
   map: ['............', '.##..##..##.', '.#.##..##.#.', '.#..#..#..#.', '.#..#..#..#.', '.#..#..#..#.', '.#..#..#..#.', '.#..#..#..#.', '.#..#..#..#.', '.#.##..##.#.', '.##..##..##.', '............'],
   glass: ['............', '..########..', '...#....#...', '...#....#...', '...##..##...', '....####....', '.....##.....', '....#..#....', '...#.##.#...', '...######...', '..########..', '............'],
   dice: ['............', '.##########.', '.#........#.', '.#.##..##.#.', '.#.##..##.#.', '.#........#.', '.#........#.', '.#.##..##.#.', '.#.##..##.#.', '.#........#.', '.##########.', '............'],
+  stamp: ['....####....', '..##....##..', '.#........#.', '.#......#.#.', '#......##..#', '#.#...##...#', '#.##.##....#', '#..###.....#', '.#..#.....#.', '.#........#.', '..##....##..', '....####....'],
 } as const
 export type IconName = keyof typeof ICONS
 
@@ -48,6 +49,22 @@ export function Button({
   )
 }
 
+let panels: HTMLDialogElement[] = []
+const watching = new Set<() => void>()
+const setPanels = (next: HTMLDialogElement[]) => {
+  panels = next
+  watching.forEach((w) => w())
+}
+/** The dialog on top, if there is one. Nothing outside it can be pressed while it is open. */
+export const useTopPanel = (): HTMLDialogElement | null =>
+  useSyncExternalStore(
+    (w) => {
+      watching.add(w)
+      return () => watching.delete(w)
+    },
+    () => panels.at(-1) ?? null,
+  )
+
 /** A dialog in the browser's own top layer, so focus, Escape and screen readers all behave. */
 export function Panel({
   title, onClose, className = '', children, hideTitle,
@@ -59,9 +76,11 @@ export function Panel({
     const d = ref.current!
     const before = document.activeElement as HTMLElement | null
     if (!d.open) d.showModal()
+    setPanels([...panels, d])
     // Start in the field you'd want, or else at the top, not on the Close button.
     ;(d.querySelector<HTMLElement>('[data-first]') ?? inner.current)?.focus({ preventScroll: true })
     return () => {
+      setPanels(panels.filter((p) => p !== d))
       d.close()
       // Back to the book or button that opened this.
       before?.focus({ preventScroll: true })

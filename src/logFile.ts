@@ -105,6 +105,7 @@ export async function exportLibrary(lib: Library) {
     // Kept as text: Excel would round the number and lose the end of it.
     text('ISBN', 16, (b) => b.isbn),
     text('Where', 24, (b) => [...new Set(b.sources.filter((s) => s.kind !== 'log').map((s) => SOURCE_WORDS[s.kind]))].join(', ')),
+    text('Library card', 24, (b) => b.lent.map((c) => c.name).join(', ')),
     ...lib.readers.flatMap((r) => [
       text(r.name, 14, (b) => b.by[r.id] && STATUS_WORDS[b.by[r.id]!.status]),
       text(`${r.name} finished`, 18, (b) => sayDay(b.by[r.id]?.finishedOn ?? null)),

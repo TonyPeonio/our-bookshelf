@@ -9,6 +9,18 @@ export interface Reader {
   charm: CharmName
 }
 
+/** A library card, by name only. Its number is nobody else's business. */
+export interface Card {
+  id: string
+  name: string
+  /** One of the cloths in palette.ts. */
+  colour: string
+  /** Taken away, but kept in the file so it can be put back. */
+  gone?: boolean
+  /** The import that brought it along. */
+  importId?: string
+}
+
 export interface Book {
   id: string
   title: string
@@ -25,6 +37,8 @@ export interface Book {
   spine: string | null
   /** The colour a reader chose for the whole series. */
   seriesSpine?: string | null
+  /** The library cards it was borrowed with. */
+  cards?: string[] | null
   addedBy: ReaderId | null
   addedAt: number
   lookedUpAt: number | null
@@ -64,6 +78,7 @@ export interface Library {
   libbyUrl: string | null
   me: ReaderId | null
   readers: Reader[]
+  cards: Card[]
   books: Book[]
   readings: Reading[]
   sources: Source[]
@@ -98,6 +113,8 @@ export interface ImportItem extends FoundBook {
   rating?: number | null
   note?: string | null
   times?: number | null
+  /** The libraries it was borrowed from, by name. */
+  libraries?: string[]
   /** The log says there is a copy at home. */
   atHome?: boolean
 }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { hasRead, type FoundBook, type Reader, type ReaderId } from '../../shared/types.ts'
+import { hasRead, type Card, type FoundBook, type Reader, type ReaderId } from '../../shared/types.ts'
 import { Button, Panel, Tick } from '../bits.tsx'
 import { calledHere, findSeries, onShelf, type SeriesAnswer, type SeriesBook } from '../home/series.ts'
 import { addSeries, complain, toast, type BookView } from '../store.ts'
+import { CardPockets } from './Cards.tsx'
 
 const some = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`
 
@@ -15,7 +16,7 @@ interface Row {
 }
 
 /** Everyone who read a whole series can say so once, instead of scanning every book in it. */
-export function SeriesPanel({ book, books, readers, me, onClose }: { book: BookView; books: BookView[]; readers: Reader[]; me: ReaderId | null; onClose: () => void }) {
+export function SeriesPanel({ book, books, readers, cards, me, onClose }: { book: BookView; books: BookView[]; readers: Reader[]; cards: Card[]; me: ReaderId | null; onClose: () => void }) {
   const [answer, setAnswer] = useState<SeriesAnswer | null>(null)
   const [problem, setProblem] = useState('')
   const [tries, setTries] = useState(0)
@@ -24,6 +25,9 @@ export function SeriesPanel({ book, books, readers, me, onClose }: { book: BookV
   const [called, setCalled] = useState(book.series ?? '')
   const [readBy, setReadBy] = useState<ReaderId[]>(me ? [me] : [])
   const [home, setHome] = useState(book.sources.some((s) => s.kind === 'home'))
+  // They probably came from the same library.
+  const [cardId, setCardId] = useState<string | null>(book.lent.length === 1 ? book.lent[0].id : null)
+  const card = cards.some((c) => c.id === cardId) ? cardId : null
   const [picked, setPicked] = useState<Record<string, boolean>>({})
 
   // The series is looked up once. Filling in this book's own details afterwards doesn't make it a different one.
@@ -70,7 +74,7 @@ export function SeriesPanel({ book, books, readers, me, onClose }: { book: BookV
   const run = () => {
     try {
       const { added, undo } = addSeries({
-        name, home, readBy,
+        name, home, readBy, card,
         add: add.map(({ book: { main: _, ...b } }): FoundBook => b),
         have: [
           ...shown.flatMap((r) => (r.have && (series || isOn(r)) ? [{ id: r.have.id, seriesNo: r.book.seriesNo ?? null, mark: isOn(r) }] : [])),
@@ -149,14 +153,23 @@ export function SeriesPanel({ book, books, readers, me, onClose }: { book: BookV
             </>
           )}
           {shown.length > 0 && (
-            <div className="series-who">
-              {readers.map((r) => (
-                <Tick key={r.id} checked={readBy.includes(r.id)} onChange={(v) => setReadBy(v ? [...readBy, r.id] : readBy.filter((x) => x !== r.id))}>
-                  {r.name} has read them
-                </Tick>
-              ))}
-              <Tick checked={home} onChange={setHome}>We have them at home</Tick>
-            </div>
+            <>
+              <div className="series-who">
+                {readers.map((r) => (
+                  <Tick key={r.id} checked={readBy.includes(r.id)} onChange={(v) => setReadBy(v ? [...readBy, r.id] : readBy.filter((x) => x !== r.id))}>
+                    {r.name} has read them
+                  </Tick>
+                ))}
+                <Tick checked={home} onChange={setHome}>We have them at home</Tick>
+              </div>
+              <CardPockets
+                cards={cards} chosen={card ? [card] : []} label="Borrowed them? Pick the library card" first="Borrowed them? Add a library card"
+                onPick={(id, yes) => {
+                  setCardId(yes ? id : null)
+                  if (yes) setHome(false)
+                }}
+              />
+            </>
           )}
           {series && (
             <>

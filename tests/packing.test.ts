@@ -6,7 +6,7 @@ import type { BookView } from '../src/store.ts'
 const book = (id: string, i: number): BookView => ({
   id, title: 'Title ' + i, authors: `Some Writer${i % 9}`, series: null, seriesNo: null, isbn: null, year: null, coverUrl: null, spine: null,
   pages: i % 3 ? (i * 131) % 1200 : null, genre: ['Fantasy', 'A very long genre name indeed', null][i % 3], country: null, addedBy: null, addedAt: i, lookedUpAt: null,
-  by: {}, sources: [], loved: false,
+  by: {}, sources: [], lent: [], loved: false,
 })
 
 it.each([290, 302, 330, 360, 700, 1152])('every book has its own place on a shelf %i wide', (width) => {

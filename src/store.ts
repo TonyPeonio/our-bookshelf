@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { Book, FoundBook, ImportItem, Library, Reader, ReaderId, Reading, ReadingFields, Source } from '../shared/types.ts'
+import type { Book, Card, FoundBook, ImportItem, Library, Reader, ReaderId, Reading, ReadingFields, Source } from '../shared/types.ts'
+import { cardOf, freeColour } from './home/cards.ts'
 import { safeCoverUrl } from './home/covers.ts'
 import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
 import type { Change, Outcome, ShelfFile, WholeSeries } from './home/file.ts'
@@ -66,7 +67,7 @@ function toLibrary(f: ShelfFile, me: ReaderId | null): Library {
   const onShelf = <T extends { bookId: string }>(list: T[]) => (off.size ? list.filter((x) => !off.has(x.bookId)) : list)
   const { rev, name, libbyUrl, readers } = f
   return {
-    rev, name, libbyUrl, me, readers,
+    rev, name, libbyUrl, me, readers, cards: f.cards.filter((c) => !c.gone),
     books: off.size ? f.books.filter((b) => !off.has(b.id)) : f.books, readings: onShelf(f.readings), sources: onShelf(f.sources),
   }
 }
@@ -264,8 +265,24 @@ const me = () => state.lib?.me ?? null
 
 export const saveReading = (id: string, reader: ReaderId, fields: ReadingFields | null) => save({ do: 'reading', id, reader, fields })
 export const setHome = (id: string, home: boolean) => save({ do: 'home', id, home })
-export const addBook = (book: FoundBook, home: boolean, readBy: ReaderId[]) =>
-  save({ do: 'add', id: crypto.randomUUID(), at: Date.now(), by: me(), book, home, readBy })
+export const addBook = (book: FoundBook, home: boolean, readBy: ReaderId[], card: string | null) =>
+  save({ do: 'add', id: crypto.randomUUID(), at: Date.now(), by: me(), book, home, readBy, card })
+export const setBorrowed = (id: string, card: string, yes: boolean) => save({ do: 'borrowed', id, card, yes })
+
+export const saveCard = (card: Card) => save({ do: 'card', card })
+/** Says which card it is. There may have been one by that name all along. */
+export function newCard(name: string): string {
+  const same = cardOf(name, state.lib!.cards)
+  if (same) return same.id
+  const card = { id: crypto.randomUUID(), name, colour: freeColour(state.lib!.cards) }
+  saveCard(card)
+  return card.id
+}
+/** The books remember the card, so putting it back puts it back everywhere. */
+export function removeCard(card: Card) {
+  saveCard({ ...card, gone: true })
+  toast({ title: 'Library card taken away', text: card.name, action: { label: 'Put it back', run: () => saveCard(card) } })
+}
 
 /** Says whether the edit was one we could make. */
 export function editBook(id: string, edit: Partial<Book>): boolean {
@@ -301,6 +318,7 @@ export function addSeries(series: WholeSeries) {
     for (const h of series.have.filter((x) => x.mark)) {
       for (const r of series.readBy) saveReading(h.id, r, before.readings.find((x) => x.bookId === h.id && x.readerId === r) ?? null)
       if (series.home && !before.sources.some((s) => s.kind === 'home' && s.bookId === h.id)) setHome(h.id, false)
+      if (series.card && !before.books.find((b) => b.id === h.id)?.cards?.includes(series.card)) setBorrowed(h.id, series.card, false)
     }
   }
   return { added: added + back.length, undo }
@@ -311,6 +329,8 @@ export function addSeries(series: WholeSeries) {
 export interface BookView extends Book {
   by: Partial<Record<ReaderId, Reading>>
   sources: Source[]
+  /** The cards it was borrowed with, as far as they are still here. */
+  lent: Card[]
   /** Both readers gave it four and a half hearts or more. */
   loved: boolean
   /** The matched set it is part of, once there is more than one book of its series here. */
@@ -322,7 +342,7 @@ export interface BookView extends Book {
 export function toViews(lib: Library): BookView[] {
   const at = places(lib.books)
   const [sets, long] = [matchSets(lib.books, at), lengths(lib.books, at)]
-  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], loved: false, set: sets.get(b.id) ?? null, long: long.get(b.id) }]))
+  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], lent: lib.cards.filter((c) => b.cards?.includes(c.id)), loved: false, set: sets.get(b.id) ?? null, long: long.get(b.id) }]))
   for (const r of lib.readings) {
     const v = views.get(r.bookId)
     if (v) v.by[r.readerId] = r

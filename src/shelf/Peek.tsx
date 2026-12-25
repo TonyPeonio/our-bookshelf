@@ -35,6 +35,7 @@ export const BookPeek = ({ book, readers }: { book: BookView; readers: Reader[] 
     <strong>{book.title}</strong>
     {book.authors && <span>{book.authors}</span>}
     {book.series && <span className="soft">{book.series}{book.seriesNo ? `, book ${book.seriesNo}` : ''}</span>}
+    {book.lent.length > 0 && <span className="soft">Borrowed with {book.lent.map((c) => c.name).join(' and ')}</span>}
     {readers.map((r) => {
       const mine = book.by[r.id]
       if (!mine) return null

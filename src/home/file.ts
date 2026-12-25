@@ -1,7 +1,8 @@
 import { toIsbn13 } from '../../shared/isbn.ts'
 import { sameSeries } from '../../shared/match.ts'
 import { fingerprint, mergeReading, planImport } from '../../shared/plan.ts'
-import type { Book, FoundBook, ImportItem, Reader, ReaderId, Reading, ReadingFields, Source } from '../../shared/types.ts'
+import type { Book, Card, FoundBook, ImportItem, Reader, ReaderId, Reading, ReadingFields, Source } from '../../shared/types.ts'
+import { cardOf, libraryCard } from './cards.ts'
 import { safeCoverUrl } from './covers.ts'
 import type { InSeries } from './series.ts'
 
@@ -19,6 +20,7 @@ export interface ShelfFile {
   name: string
   libbyUrl: string | null
   readers: Reader[]
+  cards: Card[]
   books: StoredBook[]
   readings: Reading[]
   sources: Source[]
@@ -33,13 +35,15 @@ export type Change =
   | { do: 'setUp'; name: string; readers: Omit<Reader, 'id'>[] }
   | { do: 'rename'; name: string }
   | { do: 'reader'; reader: Reader }
-  | { do: 'add'; id: string; at: number; by: ReaderId | null; book: FoundBook; home: boolean; readBy: ReaderId[] }
+  | { do: 'add'; id: string; at: number; by: ReaderId | null; book: FoundBook; home: boolean; readBy: ReaderId[]; card?: string | null }
   | ({ do: 'series'; id: string; at: number; by: ReaderId | null } & WholeSeries)
   | { do: 'edit'; id: string; edit: Partial<Book> }
   | { do: 'found'; id: string; at: number; more: FoundBook | null }
   | { do: 'countries'; of: Record<string, string> }
   | { do: 'inSeries'; of: InSeries }
   | { do: 'dress'; ids: string[]; spine: string }
+  | { do: 'card'; card: Card }
+  | { do: 'borrowed'; id: string; card: string; yes: boolean }
   | { do: 'remove'; id: string; at: number }
   | { do: 'putBack'; id: string }
   | { do: 'home'; id: string; home: boolean }
@@ -55,6 +59,7 @@ export interface WholeSeries {
   have: { id: string; seriesNo: string | null; mark: boolean }[]
   home: boolean
   readBy: ReaderId[]
+  card?: string | null
 }
 
 export interface Counts {
@@ -72,7 +77,7 @@ export type Outcome<C extends Change> = C extends { do: 'add' }
       : undefined
 
 const BLANK_BOOK = {
-  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null, seriesSpine: null,
+  authors: '', series: null, seriesNo: null, isbn: null, pages: null, year: null, genre: null, country: null, coverUrl: null, spine: null, seriesSpine: null, cards: null,
   addedBy: null, addedAt: 0, lookedUpAt: null, importId: null, removedAt: null,
 }
 const BLANK_READING = { startedOn: null, finishedOn: null, rating: null, note: null, times: null }
@@ -96,6 +101,7 @@ export function unpack(text: string): ShelfFile {
   return {
     ...f,
     libbyUrl: f.libbyUrl ?? null,
+    cards: f.cards ?? [],
     books: f.books.map((b) => ({ ...BLANK_BOOK, ...b })),
     readings: f.readings.map((r) => ({ ...BLANK_READING, ...r })),
     sources: f.sources.map((s) => ({ ...BLANK_SOURCE, ...s })),
@@ -126,6 +132,10 @@ const fromImport = (b: StoredBook, item: ImportItem): StoredBook => ({ ...fillIn
 const putRight = (b: StoredBook, item: ImportItem): StoredBook =>
   fromImport({ ...b, authors: item.authors, series: null, seriesNo: null, isbn: null, coverUrl: null, spine: null, lookedUpAt: null }, item)
 
+/** Says that it was borrowed with these cards too. */
+const tuckIn = (b: StoredBook, cards: string[]): StoredBook =>
+  cards.every((c) => b.cards?.includes(c)) ? b : { ...b, cards: [...new Set([...(b.cards ?? []), ...cards])] }
+
 const homeSource = (id: string): Source => ({ ...BLANK_SOURCE, kind: 'home', externalId: id, bookId: id })
 const forMatching = (books: StoredBook[]) => books.map(({ id, title, authors, isbn, removedAt }) => ({ id, title, authors, isbn, removed: !!removedAt }))
 
@@ -140,7 +150,7 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
     // The other device may have got there first.
     if (f) return [f]
     const readers = c.readers.map((r, i) => ({ ...r, id: (i + 1) as ReaderId }))
-    return [{ version: 1, rev: 0, name: c.name, libbyUrl: null, readers, books: [], readings: [], sources: [] }]
+    return [{ version: 1, rev: 0, name: c.name, libbyUrl: null, readers, cards: [], books: [], readings: [], sources: [] }]
   }
   if (!f) return [f]
   const has = (id: string) => f.books.some((b) => b.id === id)
@@ -172,6 +182,16 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
     }
     case 'dress':
       return [{ ...f, books: f.books.map((b) => (c.ids.includes(b.id) ? { ...b, seriesSpine: c.spine } : b)) }]
+    case 'card': {
+      const known = f.cards.some((k) => k.id === c.card.id)
+      return [{ ...f, cards: known ? f.cards.map((k) => (k.id === c.card.id ? c.card : k)) : [...f.cards, c.card] }]
+    }
+    case 'borrowed':
+      return swap(c.id, (b) => {
+        if (c.yes) return tuckIn(b, [c.card])
+        const cards = b.cards?.filter((k) => k !== c.card)
+        return { ...b, cards: cards?.length ? cards : null }
+      })
     case 'remove':
       return swap(c.id, (b) => ({ ...b, removedAt: c.at }))
     case 'putBack':
@@ -188,9 +208,10 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
       return bringIn(f, c)
     case 'undoImport': {
       const gone = new Set(f.books.filter((b) => b.importId === c.id).map((b) => b.id))
-      if (!gone.size) return [f]
+      const cards = f.cards.filter((k) => k.importId !== c.id)
+      if (!gone.size && cards.length === f.cards.length) return [f]
       return [{
-        ...f,
+        ...f, cards,
         books: f.books.filter((b) => !gone.has(b.id)),
         readings: f.readings.filter((r) => !gone.has(r.bookId)),
         sources: f.sources.filter((s) => !gone.has(s.bookId)),
@@ -199,8 +220,8 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
   }
 }
 
-/** Says that these readers have read a book, and that it's at home. */
-function mark(f: ShelfFile, id: string, readBy: ReaderId[], home: boolean): ShelfFile {
+/** Says that these readers have read a book, that it's at home, and which card it was borrowed with. */
+function mark(f: ShelfFile, id: string, { readBy, home, card }: Pick<WholeSeries, 'readBy' | 'home' | 'card'>): ShelfFile {
   const readings = [...f.readings]
   for (const reader of readBy) {
     const at = readings.findIndex((r) => r.bookId === id && r.readerId === reader)
@@ -208,7 +229,11 @@ function mark(f: ShelfFile, id: string, readBy: ReaderId[], home: boolean): Shel
     else readings[at] = { ...readings[at], status: 'read' }
   }
   const atHome = f.sources.some((s) => s.kind === 'home' && s.bookId === id)
-  return { ...f, readings, sources: home && !atHome ? [...f.sources, homeSource(id)] : f.sources }
+  return {
+    ...f, readings,
+    books: card ? f.books.map((b) => (b.id === id ? tuckIn(b, [card]) : b)) : f.books,
+    sources: home && !atHome ? [...f.sources, homeSource(id)] : f.sources,
+  }
 }
 
 function addSeries(f: ShelfFile, c: Extract<Change, { do: 'series' }>): [ShelfFile, { added: number; back: string[] }] {
@@ -218,7 +243,7 @@ function addSeries(f: ShelfFile, c: Extract<Change, { do: 'series' }>): [ShelfFi
   c.add.forEach((book, n) => {
     const off = new Set(next.books.filter((b) => b.removedAt).map((b) => b.id))
     // Earlier books get later times, so the series keeps its order when sorted by newest.
-    const [file, { id, already }] = addOne(next, { do: 'add', id: `${c.id}-${n}`, at: c.at - n, by: c.by, book: { ...book, series: c.name }, home: c.home, readBy: c.readBy }, c.id)
+    const [file, { id, already }] = addOne(next, { do: 'add', id: `${c.id}-${n}`, at: c.at - n, by: c.by, book: { ...book, series: c.name }, home: c.home, readBy: c.readBy, card: c.card }, c.id)
     next = file
     if (off.has(id)) back.push(id)
     else if (!already) added++
@@ -229,7 +254,7 @@ function addSeries(f: ShelfFile, c: Extract<Change, { do: 'series' }>): [ShelfFi
     return h && c.name && (!b.series || sameSeries(b.series, c.name)) ? { ...b, series: b.series || c.name, seriesNo: b.seriesNo ?? h.seriesNo } : b
   })
   next = { ...next, books }
-  for (const h of c.have) if (h.mark && books.some((b) => b.id === h.id)) next = mark(next, h.id, c.readBy, c.home)
+  for (const h of c.have) if (h.mark && books.some((b) => b.id === h.id)) next = mark(next, h.id, c)
   return [next, { added, back }]
 }
 
@@ -241,7 +266,7 @@ function addOne(f: ShelfFile, c: Extract<Change, { do: 'add' }>, importId: strin
       ? [...f.books, newBook(id, c.book, { addedAt: c.at, addedBy: c.by, importId })]
       : // Scanning a book you once took off the shelf puts it back.
         f.books.map((b) => (b.id === id ? { ...fillIn(b, c.book), removedAt: null } : b))
-  return [mark({ ...f, books }, id, c.readBy, c.home), { id, already: step.do === 'update' }]
+  return [mark({ ...f, books }, id, c), { id, already: step.do === 'update' }]
 }
 
 function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile, Counts] {
@@ -250,10 +275,17 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
   const books = new Map(f.books.map((b) => [b.id, b]))
   const readings = new Map(f.readings.map((r) => [r.bookId + r.readerId, r]))
   const sources = new Map(f.sources.map((s) => [s.kind + '\n' + s.externalId, s]))
+  const cards = [...f.cards]
+  /** The card for a library, and a new one for a library that hasn't been here before. */
+  const cardFor = (library: string) => {
+    const card = cardOf(library, cards) ?? libraryCard(library, cards, c.id)
+    if (!cards.includes(card)) cards.push(card)
+    return card.id
+  }
   const count: Counts = { add: 0, update: 0, same: 0, leave: 0 }
   const counted = new Set<string>()
 
-  steps.forEach(({ do: what, item, bookId, misread }, row) => {
+  steps.forEach(({ do: what, item, bookId, misread, onlyCards }, row) => {
     // A book can have a row for each reader. Count it once.
     if (!counted.has(bookId)) count[what]++
     counted.add(bookId)
@@ -261,6 +293,7 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
     // Earlier rows get later times, so a list keeps its own order when sorted by newest.
     if (what === 'add') books.set(bookId, newBook(bookId, item, { addedAt: c.at - row, addedBy: c.by, importId: c.id }))
     else books.set(bookId, (misread === bookId ? putRight : fromImport)(books.get(bookId)!, item))
+    if (item.libraries?.length) books.set(bookId, tuckIn(books.get(bookId)!, item.libraries.map(cardFor)))
     if (misread) {
       // The row it was read from before goes by another name now.
       for (const [key, s] of sources) if (s.kind === 'log' && s.bookId === misread) sources.delete(key)
@@ -273,7 +306,7 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
     // Amazon calls it a loan, so it isn't one you bought. Loans were once taken for bought books.
     if (item.kind === 'ku') sources.delete('kindle\n' + item.externalId)
     if (item.atHome) sources.set('home\n' + bookId, homeSource(bookId))
-    for (const reader of item.readers) {
+    for (const reader of onlyCards ? [] : item.readers) {
       const merged = mergeReading(readings.get(bookId + reader) ?? null, item)
       if (merged) readings.set(bookId + reader, { ...merged, bookId, readerId: reader })
     }
@@ -281,5 +314,5 @@ function bringIn(f: ShelfFile, c: Extract<Change, { do: 'import' }>): [ShelfFile
   // The list has every Kindle Unlimited loan right now. Any other one we know about has gone back.
   const loans = c.kuNow && new Set(c.kuNow)
   const list = [...sources.values()].map((s) => (loans && s.kind === 'ku' ? { ...s, current: loans.has(s.externalId) } : s))
-  return [{ ...f, libbyUrl: c.libbyUrl ?? f.libbyUrl, books: [...books.values()], readings: [...readings.values()], sources: list }, count]
+  return [{ ...f, libbyUrl: c.libbyUrl ?? f.libbyUrl, cards, books: [...books.values()], readings: [...readings.values()], sources: list }, count]
 }

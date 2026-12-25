@@ -128,6 +128,8 @@ test('a Libby timeline link brings in loans', async () => {
   await page.getByText('1 book joined the shelf').waitFor()
   await page.locator('.spine', { hasText: 'Nettle & Bone' }).click()
   await page.locator('.places li', { hasText: 'Libby' }).waitFor()
+  // The timeline says which library it came from, so nobody has to.
+  await page.locator('.places').getByRole('button', { name: 'Hill Library', pressed: true }).waitFor()
   await picture(page, 'libby-book')
   await page.keyboard.press('Escape')
   await bringIn('Libby')

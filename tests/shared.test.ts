@@ -180,9 +180,18 @@ describe('Libby', () => {
     expect(by('Bel Canto')).toMatchObject({ status: 'want', returned: false, current: false })
     expect(parseLibby(text, 1, '2024-08-01').find((l) => l.title === 'Commonwealth')).toMatchObject({ current: false, returned: true })
   })
+  it('knows which library lent it, but not which one it is waiting for', () => {
+    const at = (library: unknown) => ({ library })
+    const text = JSON.stringify({ version: 1, timeline: [
+      event('Tom Lake', 'Borrowed', '2024-05-01', at({ text: 'Hill Library' })), event('Tom Lake', 'Placed on hold', '2024-04-01', at({ text: 'Bay Library' })),
+      event('Tom Lake', 'Borrowed', '2023-03-01', at('Mill Library ')), event('Bel Canto', 'Placed on hold', '2024-06-02', at({ text: 'Bay Library' })), event('Commonwealth', 'Borrowed', '2024-06-01'),
+    ] })
+    const loans = parseLibby(text, 1, '2024-06-05')
+    expect(Object.fromEntries(loans.map((l) => [l.title, l.libraries]))).toEqual({ 'Tom Lake': ['Hill Library', 'Mill Library'], 'Bel Canto': undefined, Commonwealth: undefined })
+  })
   it('reads the spreadsheet version', () => {
     const loans = parseLibby('cover,title,author,publisher,ISBN,timestamp,activity,details,library\nhttps://img1.od-cdn.com/x.jpg,"Tom Lake, a novel",Ann Patchett,Harper,9780547928227,"March 01, 2024 18:22",Borrowed,21 days,City Library\n', 2, '2024-08-01')
-    expect(loans[0]).toMatchObject({ title: 'Tom Lake, a novel', startedOn: '2024-03-01', returned: true, readers: [2] })
+    expect(loans[0]).toMatchObject({ title: 'Tom Lake, a novel', startedOn: '2024-03-01', returned: true, readers: [2], libraries: ['City Library'] })
   })
   it('explains itself when the file is something else', () => {
     expect(() => parseLibby('{"a":1}', 1)).toThrow(/Libby timeline/)

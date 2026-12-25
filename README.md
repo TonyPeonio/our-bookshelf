@@ -11,6 +11,7 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **Count how often you've read a book,** and line the shelf up by it.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
+- **Note which library card you used** for a borrowed book. Loans from Libby can say so themselves.
 - **See where your books come from** on a map of the world, by the country of the author.
 - **Go back through them on a timeline,** by when you read them or by when they were written.
 - **Look things up without a signal.** The shelf stays on your phone, for when you're in a bookshop wondering if you already own it.
@@ -60,6 +61,14 @@ Amazon has no official way to connect. This uses a small bookmark that you click
 It relies on the way Amazon's own page works, so it could stop working if Amazon changes that page. Amazon doesn't offer or support this, so check that you are comfortable with its terms of use.
 
 Amazon doesn't say how often you read a book. The nearest it gets is a loan you borrowed again on another day. The bookmark counts those, and you can choose to count each one as another read.
+
+## Library cards
+
+When you add a book you borrowed, pick the library card you used. The first time, press **Add a library card** and give it a name, such as the library's or whose card it is. Leave the card's number out: nothing here needs it. The card stays out for the next books, until you tap it again. A borrowed book isn't marked as being at home, unless you tick that too.
+
+You can also pick a card on a book's own page, or for a whole series at once. A book can have several, if you each borrowed it with your own. To see everything borrowed with one card, choose it from the list that says **Every book**. Change the names and colours in **Settings**.
+
+If a Libby timeline says which library a loan came from, its card is made and picked for you. To add the cards to loans you brought in before, press **Fetch** again, or bring in the file again.
 
 ## A whole series
 
