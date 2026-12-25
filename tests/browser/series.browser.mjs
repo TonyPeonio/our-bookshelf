@@ -211,6 +211,14 @@ test('books that don’t say which series they are in line up by themselves', as
     await tab.waitForFunction(() => [...document.querySelectorAll('.spine.in-set')].every((s) => s.style.getPropertyValue('--cloth') === '#c18188'))
     await picture(tab, 'set-colour')
     await fair(tab, 'the colours of a set')
+
+    // Its spine is as thick as it is long.
+    for (const [pages, width] of [['600', '51px'], ['1200', '102px']]) {
+      if (pages !== '600') await tab.getByRole('button', { name: 'Edit details' }).click()
+      await tab.getByLabel('Pages').fill(pages)
+      await tab.getByRole('button', { name: 'Save changes' }).click()
+      await tab.waitForFunction((w) => [...document.querySelectorAll('.spine')].find((s) => s.textContent.includes('Hollow Hill')).style.width === w, width)
+    }
     await tab.keyboard.press('Escape')
     await tab.locator('dialog[open]').waitFor({ state: 'detached' })
 

@@ -47,6 +47,8 @@ export class Keeper {
   private looking: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private due = Infinity
+  /** Someone asked for everything to be saved while we were already at it. */
+  private more = false
 
   constructor(files: Files, told: Told, copy?: Copy | null) {
     this.files = files
@@ -108,6 +110,7 @@ export class Keeper {
     clearTimeout(this.timer)
     this.due = Infinity
     if (!this.changes.length) return Promise.resolve(true)
+    this.more = true
     this.sending ??= this.sendAll()
       .then(
         () => {
@@ -184,7 +187,9 @@ export class Keeper {
   private async sendAll() {
     await this.looking
     if (!this.looked) await this.fetch(true)
-    for (let tries = 0; this.changes.length; ) {
+    // What comes in while we are saving has a time of its own. Covers would otherwise be saved one by one.
+    for (let tries = 0; this.changes.length && (tries || this.more); ) {
+      this.more = false
       const batch = [...this.changes]
       const next = batch.reduce((f, c) => act(f, c).file, this.truth)
       if (next && next !== this.truth) {

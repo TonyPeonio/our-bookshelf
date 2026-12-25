@@ -12,7 +12,9 @@ import { getLibrary, save, useStore } from './store.ts'
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const tried = new Set<string>()
 
-const needsDetails = (b: Book) => !b.lookedUpAt && (!b.coverUrl || !b.pages) && !tried.has('d' + b.id)
+/** When looking things up last got better. What wasn't found before that is worth asking for once more. */
+const BETTER = Date.UTC(2026, 11, 25, 2)
+const needsDetails = (b: Book) => (b.lookedUpAt ?? 0) < BETTER && (!b.coverUrl || !b.pages) && !tried.has('d' + b.id)
 const needsColour = (b: Book) => !!b.coverUrl && readable(b.coverUrl) && !b.spine && !tried.has('c' + b.id)
 
 async function colourOf(b: Book): Promise<string | null> {

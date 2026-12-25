@@ -3,6 +3,7 @@ import type { Book } from '../shared/types.ts'
 import { act, type ShelfFile } from '../src/home/file.ts'
 import { whichSeries, type WikiPart } from '../src/home/series.ts'
 import { spineSize } from '../src/shelf/layout.ts'
+import { lengths } from '../src/shelf/length.ts'
 import { apart, CLOTHS } from '../src/shelf/palette.ts'
 import { matchSets } from '../src/shelf/sets.ts'
 import { authorsTogether, volume } from '../src/shelf/together.ts'
@@ -57,6 +58,27 @@ describe('the books of a series are a matched set', () => {
     expect(clothOf([...dyed, book('Road 4', 'Ada Finch', 'Road', '4', { spine: 'navy' })], 'Road 4')).toBe('rose')
     expect(dyed.map((b) => b.spine), 'and gets its own back on leaving').toEqual(['navy', 'navy', 'navy'])
     expect(Object.keys(CLOTHS)).toContain(clothOf([book('A', 'Ada Finch', 'Road', '1', { seriesSpine: 'tartan' }), book('B', 'Ada Finch', 'Road', '2')], 'A'))
+  })
+})
+
+describe('a long book is a thick book', () => {
+  const thick = (pages: number, shelfHeight = 190) => spineSize({ ...book('Tidewater', 'Ada Finch'), long: pages } as BookView, shelfHeight).w
+  it('twice the pages, twice the spine', () => {
+    for (const height of [190, 160]) for (const pages of [220, 300, 500, 700]) expect(Math.abs(thick(pages * 2, height) - thick(pages, height) * 2), `${pages} pages`).toBeLessThanOrEqual(1)
+    expect(thick(400)).toBe(34)
+  })
+  it('the shortest can still be read, and a wrong number doesn’t fill the shelf', () => {
+    expect(thick(12)).toBe(17)
+    expect(thick(19000)).toBe(130)
+  })
+  it('one that nobody knows is as long as the rest of its series, or its author’s other books', () => {
+    const books = [
+      book('A', 'Ada Finch', 'Road', '1', { pages: 700 }), book('B', 'Ada Finch', 'Road', '2', { pages: 800 }), book('C', 'Ada Finch', 'Road', '3', { pages: 9000 }), book('D', 'Ada Finch', 'Road', '4'),
+      book('E', 'Bo Marsh', null, null, { pages: 100 }), book('F', 'Bo Marsh', null, null, { pages: 200 }), book('G', 'Bo Marsh'), book('H', 'Bo Marsh', 'Weeds', '1'),
+      book('I', 'Cy Reed'), book('J', ''), book('K', '', null, null, { pages: 50 }),
+    ]
+    const long = lengths(books)
+    expect(['A', 'D', 'G', 'H', 'I', 'J', 'K'].map((id) => long.get(id))).toEqual([700, 800, 150, 150, 320, 320, 50])
   })
 })
 

@@ -73,6 +73,8 @@ An author's books stand together, and a series stands in reading order. **Newest
 
 As soon as there are two books of a series, they become a matched set: the same colour, the same height and lettering, and a number at the top of each spine. The colour comes from their covers, unless that is too much like another series. To choose one yourself, open any book of the series, press **Edit details** and pick a spine colour. Books without a number go by the year they came out.
 
+A spine is as thick as its book is long: twice the pages, twice the thickness. Page counts come from your log, from the copy you scanned or from Open Library, and you can type one yourself under **Edit details**. If nobody knows how long a book is, it gets about the thickness of the rest of its series, or of its author's other books. Books under 200 pages are all equally thin, so that you can still read and tap them.
+
 Books that don't say which series they are in are looked up quietly, by author, in the same two places. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
 
 ## How often you've read a book

@@ -25,8 +25,7 @@ function pick(wish: string, used: string[], beside: string[]): string {
 }
 
 /** Which set each book is in, by its id. It takes two to make a set. */
-export function matchSets(books: Book[]): Map<string, SeriesSet> {
-  const at = places(books)
+export function matchSets(books: Book[], at = places(books)): Map<string, SeriesSet> {
   const series = [...groupBy(books.filter((b) => at.get(b.id)!.series), (b) => at.get(b.id)!.series)]
     .filter(([, own]) => own.length > 1)
     .map(([key, own]) => ({

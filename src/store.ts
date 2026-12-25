@@ -5,7 +5,9 @@ import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedC
 import type { Change, Outcome, ShelfFile, WholeSeries } from './home/file.ts'
 import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
+import { lengths } from './shelf/length.ts'
 import { matchSets, type SeriesSet } from './shelf/sets.ts'
+import { places } from './shelf/together.ts'
 
 export interface Toast {
   id: number
@@ -313,11 +315,14 @@ export interface BookView extends Book {
   loved: boolean
   /** The matched set it is part of, once there is more than one book of its series here. */
   set?: SeriesSet | null
+  /** How many pages it has, or probably has when nobody knows. */
+  long?: number
 }
 
 export function toViews(lib: Library): BookView[] {
-  const sets = matchSets(lib.books)
-  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], loved: false, set: sets.get(b.id) ?? null }]))
+  const at = places(lib.books)
+  const [sets, long] = [matchSets(lib.books, at), lengths(lib.books, at)]
+  const views = new Map<string, BookView>(lib.books.map((b) => [b.id, { ...b, by: {}, sources: [], loved: false, set: sets.get(b.id) ?? null, long: long.get(b.id) }]))
   for (const r of lib.readings) {
     const v = views.get(r.bookId)
     if (v) v.by[r.readerId] = r

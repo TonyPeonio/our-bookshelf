@@ -71,6 +71,60 @@ describe('the saved file', () => {
   })
 })
 
+describe('saving', () => {
+  /** A home where every save takes until we say so. */
+  const slowHome = () => {
+    const saves: { genres: (string | null)[]; done: () => void }[] = []
+    const keeper = new Keeper(
+      { read: async () => 'same', write: (text) => new Promise((ok) => saves.push({ genres: unpack(text).books.map((b) => b.genre), done: () => ok({ sha: 's' + saves.length }) })) },
+      { shelf: () => {}, trouble: () => {}, waiting: () => {}, copy: () => {} }, first.copy,
+    )
+    devices.push({ keeper } as Device)
+    return { keeper, saves }
+  }
+  const settle = () => new Promise((r) => setTimeout(r))
+
+  it('what was looked up during a save waits and goes together', async () => {
+    first.add('Emma')
+    await first.keeper.send()
+    const { keeper, saves } = slowHome()
+    const id = keeper.shelf!.books[0].id
+    const found = (genre: string) => keeper.make({ do: 'edit', id, edit: { genre } }, false)
+    found('one')
+    const sent = keeper.send()
+    await settle()
+    found('two')
+    found('three')
+    saves[0].done()
+    expect(await sent).toBe(true)
+    expect(saves.map((s) => s.genres), 'only what was there when it began').toEqual([['one']])
+    expect(keeper.pending).toHaveLength(2)
+    const later = keeper.send()
+    await settle()
+    saves[1].done()
+    await later
+    expect(saves.map((s) => s.genres)).toEqual([['one'], ['three']])
+  })
+
+  it('what somebody asks to save during a save goes right after it', async () => {
+    first.add('Emma')
+    await first.keeper.send()
+    const { keeper, saves } = slowHome()
+    const id = keeper.shelf!.books[0].id
+    keeper.make({ do: 'edit', id, edit: { genre: 'one' } })
+    const sent = keeper.send()
+    await settle()
+    keeper.make({ do: 'edit', id, edit: { genre: 'two' } })
+    const again = keeper.send()
+    saves[0].done()
+    await settle()
+    saves[1].done()
+    expect(await Promise.all([sent, again])).toEqual([true, true])
+    expect(saves.map((s) => s.genres)).toEqual([['one'], ['two']])
+    expect(keeper.pending).toHaveLength(0)
+  })
+})
+
 describe('two devices', () => {
   it('see each other’s books', async () => {
     first.add('Emma')
@@ -342,6 +396,21 @@ describe('looking things up', () => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')))
     await expect(lookupIsbn('9780141439587')).rejects.toThrow(/connection/)
     expect(await findDetails({ title: 'Emma', authors: '', isbn: null })).toBeUndefined()
+  })
+
+  it('finds the number of pages wherever it is', async () => {
+    const [bare, paged] = [{ title: 'Salt & Ember', author_name: ['Ada Finch'], cover_i: 5 }, { title: 'Salt & Ember', author_name: ['Ada Finch'], number_of_pages_median: 412 }]
+    const asked = answer([[/search\.json/, { docs: [bare, paged] }]])
+    expect(await findDetails({ title: 'Salt & Ember?', authors: 'Ada Finch', isbn: null })).toMatchObject({ pages: 412, coverUrl: cover })
+    expect(new URL(String(asked.mock.calls[0][0])).searchParams.get('q'), 'signs mean something else to a search').toBe('Salt Ember Ada Finch')
+
+    // Listed without the name of its series in front.
+    answer([[/q=Lamp%20Road/, { docs: [] }], [/q=Low%20Tide/, { docs: [{ title: 'Low Tide', author_name: ['Ada Finch'], number_of_pages_median: 288 }] }]])
+    expect(await findDetails({ title: 'Lamp Road: Low Tide', authors: 'Ada Finch', isbn: null })).toMatchObject({ pages: 288 })
+
+    // The copy in hand has a cover but no page count. The other copies do.
+    answer([[/api\/books/, { 'ISBN:9780306406157': { title: 'Low Tide', authors: [{ name: 'Ada Finch' }], cover: { large: 'https://covers.openlibrary.org/b/id/8-L.jpg' } } }], [/q=isbn/, { docs: [] }], [/q=Low%20Tide/, { docs: [{ title: 'Low Tide', author_name: ['Ada Finch'], number_of_pages_median: 288, cover_i: 5 }] }]])
+    expect(await findDetails({ title: 'Low Tide', authors: 'Ada Finch', isbn: '9780306406157' })).toMatchObject({ pages: 288, coverUrl: 'https://covers.openlibrary.org/b/id/8-L.jpg', isbn: '9780306406157' })
   })
 
   it('fills in details only from the same book', async () => {

@@ -3,6 +3,7 @@ import { groupBy, mostCommon } from '../../shared/lists.ts'
 import { hash } from '../../shared/match.ts'
 import { hasRead, sayTimes, timesRead, type ReaderId } from '../../shared/types.ts'
 import type { BookView } from '../store.ts'
+import { TYPICAL } from './length.ts'
 import { clothFor, clothOrder } from './palette.ts'
 import { byAuthor, inOrder, newestTogether, places, sortTitle } from './together.ts'
 
@@ -143,12 +144,15 @@ export const ORNAMENTS = {
 export type OrnamentName = keyof typeof ORNAMENTS
 const ORNAMENT_NAMES = Object.keys(ORNAMENTS) as OrnamentName[]
 
+/** A book twice as long is twice as thick. Only the shortest are a little thicker than that, or nobody could read or tap them. */
+const PER_PAGE = 0.085
+const [THIN, THICK] = [17, 130]
+
 export function spineSize(b: BookView, shelfHeight: number): { w: number; h: number } {
   const n = hash(b.id)
   const scale = shelfHeight / 190
-  const wide = b.pages ? 15 + Math.min(b.pages, 900) * 0.046 : 25 + (n % 13)
   return {
-    w: Math.round(Math.max(23, Math.min(54, wide)) * (0.55 + 0.45 * scale)),
+    w: Math.round(Math.max(THIN, Math.min(THICK, (b.long ?? b.pages ?? TYPICAL) * PER_PAGE)) * (0.55 + 0.45 * scale)),
     // The books of a set are all as tall as each other.
     h: Math.round(shelfHeight * (0.74 + (((b.set?.look ?? n) >>> 5) % 19) / 100)),
   }
@@ -220,10 +224,10 @@ export function packShelves(groups: Group[], width: number, shelfHeight: number,
       first = false
     }
   }
-  // The last book on an unfinished shelf leans on its neighbour.
+  // The last book on an unfinished shelf leans on its neighbour, unless it is thick enough to stand by itself.
   const end = shelves.at(-1)!
   const [a, b] = end.books.slice(-2)
-  if (b && room - x > b.h * 0.3) {
+  if (b && b.w < 45 && room - x > b.h * 0.3) {
     b.lean = true
     b.x += Math.round(Math.min(a.h, b.h) * Math.sin(LEAN))
   }
@@ -244,9 +248,9 @@ export const LEAN = (6 * Math.PI) / 180
 export function fitTitle(title: string, w: number, length: number, wide: number): { text: string; size: number; lines: 1 | 2 } {
   const short = title.length > 26 ? title.split(/\s*[:;(]\s*/)[0] : title
   const text = short.length > 58 ? short.slice(0, 56).replace(/\s+\S*$/, '') + '…' : short
-  const one = Math.min(w * 0.54, length / (text.length * wide), 18)
+  const one = Math.min(w * 0.54, length / (text.length * wide), Math.max(18, Math.min(w * 0.28, 28)))
   // The longer line of the two, broken where that makes it shortest.
   const longer = Math.min(...[...text.matchAll(/ /g)].map(({ index: i }) => Math.max(i, text.length - i - 1)))
-  const two = Math.min(w * 0.36, length / (longer * wide), 15)
+  const two = Math.min(w * 0.36, length / ((longer + 1) * wide), Math.max(15, Math.min(w * 0.24, 24)))
   return two > one && text.includes(' ') ? { text, size: Math.max(7, two), lines: 2 } : { text, size: Math.max(7, one), lines: 1 }
 }

@@ -96,19 +96,27 @@ export async function searchBooks(q: string, limit = 12): Promise<FoundBook[]> {
   return (found?.docs ?? []).filter((d) => d.title).map(fromDoc)
 }
 
+/** Signs such as "&" and "?" mean something else to a search. */
+const words = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}'’.-]+|(?<!\S)-+|-+(?!\S)/gu, ' ').trim()
+
+async function findByName(title: string, authors: string): Promise<FoundBook | null> {
+  const candidates = await searchBooks(words(`${title.split(':')[0]} ${authors.split(/[,;&]/)[0]}`), 6)
+  // Only trust a result that is recognisably the same book.
+  const same = new ShelfIndex([{ id: 'x', title, authors, isbn: null }])
+  const matches = candidates.filter((c) => same.find({ title: c.title, authors: c.authors }))
+  const best = matches.find((c) => c.coverUrl) ?? matches[0]
+  return best ? { ...best, pages: best.pages ?? matches.find((c) => c.pages)?.pages ?? null } : null
+}
+
 /** The rest of the details of a book we only know by name. Null if nobody knows it, undefined if nobody answered. */
 export async function findDetails(b: { title: string; authors: string; isbn: string | null }): Promise<FoundBook | null | undefined> {
   try {
-    if (b.isbn) {
-      const hit = await lookupIsbn(b.isbn)
-      if (hit?.coverUrl) return hit
-    }
-    const author = b.authors.split(/[,;&]/)[0]
-    const candidates = await searchBooks(`${b.title.split(':')[0]} ${author}`.trim(), 6)
-    // Only trust a result that is recognisably the same book.
-    const matches = candidates.filter((c) => new ShelfIndex([{ ...b, id: 'x', isbn: null }]).find({ title: c.title, authors: c.authors }))
-    const best = matches.find((c) => c.coverUrl) ?? matches[0]
-    return best ? { ...best, isbn: b.isbn } : null
+    const copy = b.isbn ? await lookupIsbn(b.isbn) : null
+    if (copy?.coverUrl && copy.pages) return copy
+    // "Zodiac Academy: The Awakening" can be listed as just "The Awakening".
+    const rest = b.authors && b.title.split(/:\s+/).slice(1).join(': ')
+    const found = (await findByName(b.title, b.authors)) ?? (rest ? await findByName(rest, b.authors) : null)
+    return found ? { ...found, isbn: b.isbn, pages: copy?.pages ?? found.pages, coverUrl: copy?.coverUrl ?? found.coverUrl } : copy
   } catch {
     return undefined
   }
