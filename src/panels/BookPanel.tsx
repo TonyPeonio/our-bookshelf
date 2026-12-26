@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { COUNTRIES, countryName } from '../../shared/countries.ts'
 import { parseDay, sayDay } from '../../shared/dates.ts'
+import { GENRES } from '../../shared/genre.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
 import { hasRead, sayTimes, SOURCE_WORDS, STATUS_WORDS, timesRead, type Card, type Reader, type ReadingFields, type Status } from '../../shared/types.ts'
 import { Button, Charm, HeartsInput, Panel, RibbonMark, Tick } from '../bits.tsx'
 import { Cover } from '../shelf/Cover.tsx'
 import { clothFor, CLOTHS } from '../shelf/palette.ts'
-import { dressSeries, editBook, removeBook, saveReading, setBorrowed, setHome, toast, type BookView } from '../store.ts'
+import { dressSeries, editBook, getLibrary, removeBook, saveReading, setBorrowed, setGenre, setHome, toast, type BookView } from '../store.ts'
 import { CardPockets } from './Cards.tsx'
 
 const today = () => {
@@ -118,6 +119,45 @@ function ReaderPage({ book, reader, me }: { book: BookView; reader: Reader; me: 
 
 const byName = [...COUNTRIES].sort((a, b) => countryName(a).localeCompare(countryName(b)))
 
+const OWN = '\n'
+/** The genres on our list, and the ones that the two of you came up with. */
+function GenreField({ value, onChange }: { value: string; onChange: (genre: string) => void }) {
+  const [writing, setWriting] = useState(false)
+  const [ours] = useState(() => {
+    const listed = new Set(Object.values(GENRES).flat())
+    return [...new Set([value, ...(getLibrary()?.books ?? []).map((b) => b.genre ?? '')])].filter((g) => g && !listed.has(g)).sort((a, b) => a.localeCompare(b))
+  })
+  if (writing) {
+    return (
+      <div className="field">
+        <label className="field"><span>Genre</span><input value={value} maxLength={60} autoFocus onChange={(e) => onChange(e.target.value)} /></label>
+        <button type="button" className="link small" onClick={() => setWriting(false)}>Choose from the list</button>
+      </div>
+    )
+  }
+  const options = (list: string[]) => list.map((g) => <option key={g} value={g}>{g}</option>)
+  const known = !value || ours.includes(value) || Object.values(GENRES).flat().includes(value)
+  return (
+    <label className="field">
+      <span>Genre</span>
+      <select
+        value={value}
+        onChange={(e) => {
+          if (e.target.value !== OWN) return onChange(e.target.value)
+          onChange('')
+          setWriting(true)
+        }}
+      >
+        <option value="">Not known</option>
+        {!known && options([value])}
+        {ours.length > 0 && <optgroup label="Your own">{options(ours)}</optgroup>}
+        {Object.entries(GENRES).map(([name, list]) => <optgroup key={name} label={name}>{options(list)}</optgroup>)}
+        <option value={OWN}>Something else…</option>
+      </select>
+    </label>
+  )
+}
+
 function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
   const [f, setF] = useState({
     title: book.title, authors: book.authors, series: book.series ?? '', seriesNo: book.seriesNo ?? '', genre: book.genre ?? '',
@@ -129,6 +169,9 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
       <input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...extra} />
     </label>
   )
+  const [allOfThem, setAllOfThem] = useState(true)
+  const genre = f.genre.trim()
+  const newGenre = !!genre && genre !== book.genre
   const badIsbn = f.isbn.trim() !== '' && !toIsbn13(f.isbn)
   return (
     <form
@@ -142,11 +185,13 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
           // Taking the series or its number out is an answer too, so it isn't looked up again.
           seriesNo: f.seriesNo.trim() || (book.seriesNo === null ? null : ''),
           series: f.series.trim() || (book.series === null ? null : ''),
-          genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, year: parseInt(f.year, 10) || null, country: f.country || null, isbn, coverUrl,
+          genre: genre || (book.genre === null ? null : ''), pages: parseInt(f.pages, 10) || null, year: parseInt(f.year, 10) || null, country: f.country || null, isbn, coverUrl,
           // A new cover gets to choose the spine colour again.
           ...(coverUrl !== book.coverUrl ? { spine: null } : {}),
         })
-        if (ok) onDone()
+        if (!ok) return
+        if (book.set && newGenre && allOfThem) setGenre(book.set.ids, genre)
+        onDone()
       }}
     >
       {input('title', 'Title', { required: true, maxLength: 400 })}
@@ -156,9 +201,10 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
         {input('seriesNo', 'Number')}
       </div>
       <div className="pair">
-        {input('genre', 'Genre')}
+        <GenreField value={f.genre} onChange={(genre) => setF({ ...f, genre })} />
         {input('pages', 'Pages', { inputMode: 'numeric' })}
       </div>
+      {book.set && newGenre && <Tick checked={allOfThem} onChange={setAllOfThem}>The same for all {book.set.ids.length} books in the series</Tick>}
       <div className="pair">
         <label className="field">
           <span>Author’s country</span>
@@ -228,7 +274,7 @@ export function BookPanel({ book, readers, cards, me, onSeries, onClose }: { boo
                       <span>
                         {SOURCE_WORDS[s.kind]}
                         <small className="soft">
-                          {s.kind === 'log' ? (s.format ? `: ${s.format}` : '') : s.dueOn && s.current ? ` until ${sayDay(s.dueOn)}` : s.kind === 'kindle' ? '' : s.current ? ', borrowed now' : ', borrowed before'}
+                          {s.kind === 'log' ? (s.format ? `: ${s.format}` : '') : s.kind === 'goodreads' ? '' : s.dueOn && s.current ? ` until ${sayDay(s.dueOn)}` : s.kind === 'kindle' ? '' : s.current ? ', borrowed now' : ', borrowed before'}
                         </small>
                       </span>
                       {s.url && <a href={s.url} target="_blank" rel="noreferrer">Open</a>}
@@ -241,8 +287,9 @@ export function BookPanel({ book, readers, cards, me, onSeries, onClose }: { boo
                 />
                 <p className="look">
                   Look for it on{' '}
-                  <a href={`https://www.overdrive.com/search?q=${query}`} target="_blank" rel="noreferrer">Libby’s catalogue</a> or{' '}
-                  <a href={`https://www.amazon.com/s?i=digital-text&k=${query}`} target="_blank" rel="noreferrer">Kindle</a>
+                  <a href={`https://www.overdrive.com/search?q=${query}`} target="_blank" rel="noreferrer">Libby’s catalogue</a>,{' '}
+                  <a href={`https://www.amazon.com/s?i=digital-text&k=${query}`} target="_blank" rel="noreferrer">Kindle</a> or{' '}
+                  <a href={`https://www.goodreads.com/search?q=${query}`} target="_blank" rel="noreferrer">Goodreads</a>
                 </p>
               </div>
               <div className="row book-tools">

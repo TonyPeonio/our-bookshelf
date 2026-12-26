@@ -89,7 +89,7 @@ export function arrangeBooks(books: BookView[], how: Arrange, me: ReaderId | nul
       return [{ label: null, books: list.sort((a, b) => clothOrder(clothFor(a)) - clothOrder(clothFor(b))) }]
     case 'genre': {
       // Not everyone gives every book of a series the same genre. It goes where most of it belongs.
-      const of = new Map([...groupBy(list, (b) => at.get(b.id)!.series)].map(([s, some]) => [s, s && mostCommon(some.flatMap((b) => b.genre ?? []))]))
+      const of = new Map([...groupBy(list, (b) => at.get(b.id)!.series)].map(([s, some]) => [s, s && mostCommon(some.flatMap((b) => b.genre || []))]))
       const groups = group(list, (b) => of.get(at.get(b.id)!.series) || b.genre || 'Everything else')
       return groups.sort((a, b) => Number(a.label === 'Everything else') - Number(b.label === 'Everything else') || a.label!.localeCompare(b.label!))
     }

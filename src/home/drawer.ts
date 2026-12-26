@@ -34,6 +34,23 @@ export function saveAsked(books: Set<string>) {
   }
 }
 
+/** An ISBN of some edition, for telling other sites which book it is. Empty when nobody knows one. */
+const ISBNS = 'shelf-isbns'
+export function savedIsbns(): Record<string, string> {
+  try {
+    return (JSON.parse(localStorage.getItem(ISBNS)!) as Record<string, string>) ?? {}
+  } catch {
+    return {}
+  }
+}
+export function saveIsbns(isbns: Record<string, string>) {
+  try {
+    localStorage.setItem(ISBNS, JSON.stringify(isbns))
+  } catch {
+    // Then they are looked up again the next time.
+  }
+}
+
 /* ---------- The newest copy of the shelf, to open without a connection ---------- */
 
 const COPIES = 'shelf-data'
@@ -55,9 +72,7 @@ export const saveCopy = (c: Copy) =>
 
 /** Leaves nothing about the shelf behind on this device. */
 export async function clearDrawer() {
-  localStorage.removeItem(KEY)
-  localStorage.removeItem(ME)
-  localStorage.removeItem(ASKED)
+  for (const name of [KEY, ME, ASKED, ISBNS, 'shelf-goodreads']) localStorage.removeItem(name)
   if (typeof caches === 'undefined') return
   await Promise.all([COPIES, 'shelf-covers-1'].map((name) => caches.delete(name))).catch(() => {})
 }

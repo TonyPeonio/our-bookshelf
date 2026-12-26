@@ -10,6 +10,7 @@ A quiet bookshelf that two people share. It works in a browser, and installs on 
 - **Authors and series stand together.** The books of a series are a matched set, in one colour and numbered in reading order.
 - **Count how often you've read a book,** and line the shelf up by it.
 - **Bring in a book log** from Excel or CSV, however its columns are laid out. Bring in the same file again later and only the changes come in. Books you took off the shelf stay off.
+- **Bring in your Goodreads shelves,** and send your books here to Goodreads.
 - **Bring in Libby loans** from a Libby timeline, and **Kindle and Kindle Unlimited** books from your Kindle library.
 - **Note which library card you used** for a borrowed book. Loans from Libby can say so themselves.
 - **See where your books come from** on a map of the world, by the country of the author.
@@ -40,11 +41,19 @@ The invite has the key inside, so share it only with each other, and keep a copy
 
 ### A book log
 
-Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. If the log has a column named after each of you, it keeps track of who read what. Two lists side by side on one sheet, such as books read and books to read, are taken as two lists. Goodreads and StoryGraph exports work as well.
+Press **Bring in**, then **A book log**, and choose the file. It guesses what each column means and shows you before anything is saved. If the log has a column named after each of you, it keeps track of who read what. Two lists side by side on one sheet, such as books read and books to read, are taken as two lists. StoryGraph exports work as well.
 
 In Chrome or Edge on a computer you can **connect to the file** instead. The shelf then notices when the file has changed and offers to bring in the new rows.
 
 The file is read on your own device. Only the books are sent to the shelf.
+
+### Goodreads
+
+Press **Bring in**, then **Goodreads**. On a computer, open **Import and export** on Goodreads, press **Export Library**, and drop the file in. It brings your shelves, stars, reviews and dates, and how often you read each book. What the shelf already knows is not written over.
+
+It works the other way too, for each of you separately. Under **Send to Goodreads** you get a file to upload on that same page of Goodreads. Goodreads stopped letting other sites connect in 2020, so nothing can be sent there directly. The next time, the file has only what's new.
+
+Goodreads finds books by their ISBN, so those are looked up in Open Library first. Many books that are only on Kindle have none. They go in a second file with Amazon's number instead, and Goodreads may not recognise them. Books you set aside are left out, because Goodreads would put them under **Read**.
 
 ### Libby
 
@@ -78,7 +87,9 @@ If a Libby timeline says which library a loan came from, its card is made and pi
 
 ## A whole series
 
-Open a book and press **Add the whole series**, or press **Whole series** next to one you just scanned. You get a list of the series in order, with the books on your shelf already marked. Say who has read them, untick any you haven't, and add the rest in one go. Short stories in between and books that aren't out yet start unticked.
+Open a book and press **Add the whole series**, or press **Whole series** next to one you just scanned. You get a list of the series in order, with the books on your shelf already marked. Say who has read them, untick any you haven't, and add the rest in one go. Short stories in between and books that aren't out yet start unticked. If you have read several of them already, so do the ones after the last you read.
+
+If you have read the second, third and fourth book of a series, you have surely read the first, though maybe not the fifth. Tick **When I've read a later book in a series, count the ones before it as read** in **Settings**, and that happens by itself for the books on your shelf. It only goes for the reader who ticked it.
 
 The lists come from [Wikidata](https://www.wikidata.org) and [Open Library](https://openlibrary.org), which volunteers write, so now and then one is missing or has a gap. Then you can pick from the author's other books instead.
 
@@ -91,6 +102,10 @@ As soon as there are two books of a series, they become a matched set: the same 
 A spine is as thick as its book is long: twice the pages, twice the thickness. Page counts come from your log, from the copy you scanned or from Open Library, and you can type one yourself under **Edit details**. If nobody knows how long a book is, it gets about the thickness of the rest of its series, or of its author's other books. Books under 200 pages are all equally thin, so that you can still read and tap them.
 
 Most books get their series from their own title: "Ember Falls (The Lantern Road Book 2)", "The Lantern Road: Book Two" and "The Lantern Road 2" all end up as the second book of The Lantern Road. That happens by itself for every book on the shelf. The rest are looked up quietly in the same two places, first by author and then one book at a time, for as long as the page is open. The line under the shelf says how many are left. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
+
+## Genres
+
+Pick a genre from the list under **Edit details**, or choose **Something else** and type your own, which then joins the list. For a book in a series it can count for the whole series at once. A new book takes after the rest of its series, or after its author's other books if nobody knows better.
 
 ## How often you've read a book
 

@@ -104,7 +104,7 @@ export async function exportLibrary(lib: Library) {
     text("Author's country", 18, (b) => b.country && countryName(b.country)),
     // Kept as text: Excel would round the number and lose the end of it.
     text('ISBN', 16, (b) => b.isbn),
-    text('Where', 24, (b) => [...new Set(b.sources.filter((s) => s.kind !== 'log').map((s) => SOURCE_WORDS[s.kind]))].join(', ')),
+    text('Where', 24, (b) => [...new Set(b.sources.filter((s) => s.kind !== 'log' && s.kind !== 'goodreads').map((s) => SOURCE_WORDS[s.kind]))].join(', ')),
     text('Library card', 24, (b) => b.lent.map((c) => c.name).join(', ')),
     ...lib.readers.flatMap((r) => [
       text(r.name, 14, (b) => b.by[r.id] && STATUS_WORDS[b.by[r.id]!.status]),

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import type { Library, Reader } from '../../shared/types.ts'
-import { Button, Charm, Choice, Panel } from '../bits.tsx'
+import { Button, Charm, Choice, Panel, Tick } from '../bits.tsx'
 import { exportLibrary } from '../logFile.ts'
 import { lightChoice, setLight, type LightChoice } from '../season.ts'
 import { changeInvite, chooseMe, complain, inviteLink, save, signOut, toast } from '../store.ts'
@@ -9,7 +9,8 @@ import { CardList } from './Cards.tsx'
 import { TakenOff } from './TakenOff.tsx'
 import { ReaderFields, type ReaderDraft } from './Doorway.tsx'
 
-export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose: () => void; onLight: () => void }) {
+export function SettingsPanel({ lib, onClose, onGoodreads, onLight }: { lib: Library; onClose: () => void; onGoodreads: () => void; onLight: () => void }) {
+  const me = lib.readers.find((r) => r.id === lib.me)
   const [name, setName] = useState(lib.name)
   const [light, setLightNow] = useState<LightChoice>(lightChoice())
   const [editing, setEditing] = useState<Reader | null>(null)
@@ -33,6 +34,11 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
               </li>
             ))}
           </ul>
+        )}
+        {me && !editing && (
+          <Tick checked={!!me.earlier} onChange={(earlier) => save({ do: 'reader', reader: { ...me, earlier } })}>
+            When I’ve read a later book in a series, count the ones before it as read
+          </Tick>
         )}
       </section>
       <section>
@@ -68,9 +74,10 @@ export function SettingsPanel({ lib, onClose, onLight }: { lib: Library; onClose
       )}
       <section>
         <h3>Your books are yours</h3>
-        <p className="soft">Save everything as a spreadsheet, whenever you like.</p>
+        <p className="soft">Save everything as a spreadsheet, whenever you like, or send your own books to Goodreads.</p>
         <div className="row wrap">
           <Button onClick={() => void exportLibrary(lib).catch(complain)}>Save as Excel</Button>
+          <Button onClick={onGoodreads}>Send to Goodreads</Button>
           <Button
             kind="quiet"
             onClick={() => void signOut().catch(complain)}
@@ -132,7 +139,7 @@ function EditReader({ reader, other, onDone }: { reader: Reader; other: Reader; 
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        save({ do: 'reader', reader: { ...draft, name: draft.name.trim(), id: reader.id } })
+        save({ do: 'reader', reader: { ...reader, ...draft, name: draft.name.trim() } })
         onDone()
       }}
     >

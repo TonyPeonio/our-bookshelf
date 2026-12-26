@@ -63,7 +63,7 @@ function openLibrary(url, known, series, editions) {
   if (at >= 0) return { docs: [{ key: `/works/OL${at}W`, title: titled[at], author_name: [editions[titled[at]].author] }] }
   if (/^(series_key|author|title):/.test(q)) {
     // It only knows some of the books, and one of them by a boxed set.
-    const doc = (s, [no, title, year]) => ({ title, author_name: [s.author], first_publish_year: year, series_key: ['OL1L'], series_name: [s.name], series_position: [no], language: ['eng'] })
+    const doc = (s, [no, title, year]) => ({ title, author_name: [s.author], isbn: s.isbns?.[title], first_publish_year: year, series_key: ['OL1L'], series_name: [s.name], series_position: [no], language: ['eng'] })
     const docs = series.flatMap((s) => (q.startsWith('series_key') || q.includes(s.author) ? [...s.books.slice(0, 2).map((b) => doc(s, b)), doc(s, ['1-3', s.name + ' Box Set', 2020]), ...(q.startsWith('series_key') ? [] : (s.others ?? []).map((title) => ({ title, author_name: [s.author], language: ['eng'] })))] : []))
     return { docs: (q.startsWith('title') ? docs.filter((d) => q.includes(d.title)) : docs).map((d) => ({ key: '/works/OLnoneW', ...d })) }
   }

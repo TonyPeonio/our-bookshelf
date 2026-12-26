@@ -14,7 +14,7 @@ export function Preview({
 }: {
   lib: Library
   items: ImportItem[]
-  kind: 'log' | 'libby' | 'ku'
+  kind: 'log' | 'libby' | 'ku' | 'goodreads'
   /** Saved along with the books. */
   extra?: { kuNow?: string[]; libbyUrl?: string }
   onBack: () => void
@@ -112,7 +112,7 @@ export function Preview({
                   <span className="preview-book">
                     <strong>{i.title}</strong>
                     <span className="soft">
-                      {[unmarked.has(key) && !i.status && 'you took its mark away', skip.has(key) && before.has(key) && 'left out last time', mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind] + (i.current === false ? ', returned' : ''), 'percent' in i && i.percent ? `${String(i.percent)}%` : '', 'borrowed' in i && Number(i.borrowed) > 1 && `borrowed ${sayTimes(Number(i.borrowed))}`, i.libraries?.join(' and '), kind === 'log' && i.times && `read ${sayTimes(i.times)}`, i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
+                      {[unmarked.has(key) && !i.status && 'you took its mark away', skip.has(key) && before.has(key) && 'left out last time', mixed && i.status && lib.readers.filter((r) => i.readers.includes(r.id)).map((r) => r.name).join(' and '), i.authors, kind === 'ku' && SOURCE_WORDS[i.kind] + (i.current === false ? ', returned' : ''), 'percent' in i && i.percent ? `${String(i.percent)}%` : '', 'borrowed' in i && Number(i.borrowed) > 1 && `borrowed ${sayTimes(Number(i.borrowed))}`, i.libraries?.join(' and '), kind !== 'ku' && i.times && `read ${sayTimes(i.times)}`, i.finishedOn && `finished ${sayDay(i.finishedOn)}`]
                         .filter(Boolean)
                         .join(', ')}
                     </span>

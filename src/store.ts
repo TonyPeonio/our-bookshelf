@@ -5,6 +5,7 @@ import { safeCoverUrl } from './home/covers.ts'
 import { clearDrawer, keepWaiting, leftBehind, saveCopy, saveKey, saveMe, savedCopy, savedKey, savedMe } from './home/drawer.ts'
 import { leaveUnmarked, planFor, takenOff, type Change, type Outcome, type ShelfFile, type WholeSeries } from './home/file.ts'
 import { Home, KEY_SHAPE, Trouble } from './home/home.ts'
+import { readBefore } from './home/own.ts'
 import { Keeper, type Copy, type Told } from './home/keeper.ts'
 import { lengths } from './shelf/length.ts'
 import { matchSets, type SeriesSet } from './shelf/sets.ts'
@@ -297,6 +298,24 @@ export function editBook(id: string, edit: Partial<Book>): boolean {
 
 /** Gives every book of a series the same colour. */
 export const dressSeries = (set: SeriesSet, spine: string) => save({ do: 'dress', ids: set.ids, spine })
+
+/** Says what kind of books these are. */
+export const setGenre = (ids: string[], genre: string) => save({ do: 'genres', of: Object.fromEntries(ids.map((id) => [id, genre])), chosen: true })
+
+/** Whoever has read the second to the fourth of a series has read the first. This says so, for the reader on this device who asked for it. */
+export function countEarlier() {
+  const [reader, file] = [state.lib?.readers.find((r) => r.id === me()), keeper?.shelf]
+  if (!reader?.earlier || !file) return
+  const ids = readBefore(file, reader.id)
+  if (!ids.length) return
+  save({ do: 'earlier', reader: reader.id, ids })
+  const titles = ids.map((id) => file.books.find((b) => b.id === id)!.title)
+  toast({
+    title: ids.length === 1 ? 'Counted one more as read' : `Counted ${ids.length} more as read`,
+    text: `${titles.slice(0, 2).join(', ')}${ids.length > 2 ? ` and ${ids.length - 2} more` : ''}. You’ve read a later book in the series.`,
+    action: { label: 'Undo', run: () => ids.forEach((id) => saveReading(id, reader.id, null)) },
+  })
+}
 
 export function removeBook(book: Book) {
   save({ do: 'remove', id: book.id, at: Date.now() })

@@ -1,30 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseKindle } from '../../shared/kindle.ts'
 import { parseLibby } from '../../shared/libby.ts'
-import { FIELDS, inOneList, logToItems, openLog, samples, titlesIn, type Field, type LogSheet, type Mapping } from '../../shared/log.ts'
+import { FIELDS, inOneList, logToItems, openLog, samples, titlesIn, type Cell, type Field, type LogSheet, type Mapping } from '../../shared/log.ts'
 import type { Library, ReaderId, Status } from '../../shared/types.ts'
 import { Button, Choice, Panel, Tick, useKept } from '../bits.tsx'
 import { kindleBookmark } from '../kindleHelper.ts'
 import { canLink, linkedLog, linkLog, pickLog, readWorkbook, unlinkLog, WAY, type LinkedLog } from '../logFile.ts'
 import { libbyTimeline } from '../store.ts'
+import { FromGoodreads, isGoodreads } from './Goodreads.tsx'
 import { Preview } from './Preview.tsx'
 
-export type ImportFrom = 'log' | 'libby' | 'kindle'
+export type ImportFrom = 'log' | 'goodreads' | 'libby' | 'kindle'
 
 export function ImportPanel({ lib, start, onClose }: { lib: Library; start: ImportFrom | null; onClose: () => void }) {
   const [from, setFrom] = useState<ImportFrom | null>(start)
-  const title = { log: 'Book log', libby: 'Libby', kindle: 'Kindle' }
-  const back = () => setFrom(null)
+  /** A list from Goodreads that was dropped at the wrong door. */
+  const [given, setGiven] = useState<Cell[][] | null>(null)
+  const title = { log: 'Book log', goodreads: 'Goodreads', libby: 'Libby', kindle: 'Kindle' }
+  const back = () => {
+    setGiven(null)
+    setFrom(null)
+  }
   return (
     <Panel title={from ? title[from] : 'Bring books in'} onClose={onClose} className="import-panel">
       {!from && (
         <ul className="doors">
-          <Door title="A book log" text="An Excel file or CSV, laid out however you like. Goodreads and StoryGraph exports work too." onClick={() => setFrom('log')} />
+          <Door title="A book log" text="An Excel file or CSV, laid out however you like. StoryGraph exports work too." onClick={() => setFrom('log')} />
+          <Door title="Goodreads" text="Your shelves there, with your stars and reviews. And back again: send the books here to Goodreads." onClick={() => setFrom('goodreads')} />
           <Door title="Libby" text="Everything you’ve borrowed, from your Libby timeline." onClick={() => setFrom('libby')} />
           <Door title="Kindle and Kindle Unlimited" text="Your Kindle books, and every Kindle Unlimited loan, even returned ones. Amazon now calls it Kindle+." onClick={() => setFrom('kindle')} />
         </ul>
       )}
-      {from === 'log' && <FromLog lib={lib} onBack={back} onDone={onClose} />}
+      {from === 'log' && (
+        <FromLog
+          lib={lib} onBack={back} onDone={onClose}
+          onGoodreads={(rows) => {
+            setGiven(rows)
+            setFrom('goodreads')
+          }}
+        />
+      )}
+      {from === 'goodreads' && <FromGoodreads lib={lib} given={given} onBack={back} onDone={onClose} />}
       {from === 'libby' && <FromLibby lib={lib} onBack={back} onDone={onClose} />}
       {from === 'kindle' && <FromKindle lib={lib} onBack={back} onDone={onClose} />}
     </Panel>
@@ -40,18 +56,18 @@ const Door = ({ title, text, onClick }: { title: string; text: string; onClick: 
   </li>
 )
 
-type StepProps = { lib: Library; onBack: () => void; onDone: () => void }
+export type StepProps = { lib: Library; onBack: () => void; onDone: () => void }
 
-const Whose = ({ lib, value, onChange, label }: { lib: Library; value: ReaderId; onChange: (r: ReaderId) => void; label: string }) => (
+export const Whose = ({ lib, value, onChange, label }: { lib: Library; value: ReaderId; onChange: (r: ReaderId) => void; label: string }) => (
   <Choice
     label={label} value={String(value) as '1' | '2'} onChange={(v) => onChange(Number(v) as ReaderId)}
     options={{ 1: lib.readers[0].name, 2: lib.readers[1].name } as Record<'1' | '2', string>}
   />
 )
 
-const Problem = ({ children }: { children: ReactNode }) => (children ? <p className="problem" role="alert">{children}</p> : null)
+export const Problem = ({ children }: { children: ReactNode }) => (children ? <p className="problem" role="alert">{children}</p> : null)
 
-function DropZone({ accept, onFile, children }: { accept: string; onFile: (f: File) => void; children: ReactNode }) {
+export function DropZone({ accept, onFile, children }: { accept: string; onFile: (f: File) => void; children: ReactNode }) {
   const [over, setOver] = useState(false)
   return (
     <label
@@ -83,7 +99,7 @@ function DropZone({ accept, onFile, children }: { accept: string; onFile: (f: Fi
 
 /* ---------- The book log ---------- */
 
-function FromLog({ lib, onBack, onDone }: StepProps) {
+function FromLog({ lib, onBack, onDone, onGoodreads }: StepProps & { onGoodreads: (rows: Cell[][]) => void }) {
   const [sheets, setSheets] = useState<LogSheet[] | null>(null)
   const [file, setFile] = useState<{ name: string; modified: number; handle: LinkedLog['handle'] } | null>(null)
   const [mapping, setMapping] = useState<Mapping>({})
@@ -99,7 +115,9 @@ function FromLog({ lib, onBack, onDone }: StepProps) {
   const open = useCallback(async (f: File, handle: LinkedLog['handle'], before: LinkedLog | null) => {
     setProblem('')
     try {
-      const { lists: found, mapping: guess } = openLog(await readWorkbook(f), lib.readers.map((r) => r.name))
+      const raw = await readWorkbook(f)
+      if (raw.length === 1 && isGoodreads(raw[0].rows)) return onGoodreads(raw[0].rows)
+      const { lists: found, mapping: guess } = openLog(raw, lib.readers.map((r) => r.name))
       if (!found.length) throw new Error('That spreadsheet is empty.')
       const headers = Object.keys(guess)
       // Same columns as last time? Then the choices made last time still stand.

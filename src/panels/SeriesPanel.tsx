@@ -67,7 +67,13 @@ export function SeriesPanel({ book, books, removed, readers, cards, me, onClose 
     return [main, lay(rest, '').filter((r) => !r.have || (!ids.has(r.have.id) && r.have.id !== book.id))]
   }, [answer, series, books, removed, readBy, book.id])
 
-  const isOn = (r: Row) => !r.done && (picked[r.key] ?? (r.book.main && !r.off))
+  /** Someone who has read the second to the fourth has read the first, but maybe not the fifth. */
+  const upTo = useMemo(() => {
+    const read = rows.filter((r) => r.have && readBy.some((id) => hasRead(r.have!.by[id]))).map((r) => Number(r.book.seriesNo)).filter((n) => n > 0)
+    return read.length > 1 ? Math.max(...read) : Infinity
+  }, [rows, readBy])
+  const later = (r: Row) => Number(r.book.seriesNo) > upTo
+  const isOn = (r: Row) => !r.done && (picked[r.key] ?? (r.book.main && !r.off && !later(r)))
   const shown = series && !more ? rows : [...rows, ...extras]
   const chosen = shown.filter(isOn)
   const add = chosen.filter((r) => !r.have)
@@ -177,6 +183,7 @@ export function SeriesPanel({ book, books, removed, readers, cards, me, onClose 
           )}
           {series && (
             <>
+              {rows.some((r) => later(r) && !r.done) && <p className="soft">Book {upTo} is the last one read so far, so the later ones aren’t ticked.</p>}
               {list(rows, name)}
               <div className="preview-tools">
                 {rows.some((r) => !r.done) && (

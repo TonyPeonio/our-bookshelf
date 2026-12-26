@@ -5,9 +5,10 @@ import { firstAuthor } from './home/authors.ts'
 import { coverSrc, readable } from './home/covers.ts'
 import { saveAsked, savedAsked } from './home/drawer.ts'
 import { findDetails } from './home/lookup.ts'
+import { ownGenres } from './home/own.ts'
 import { askEditions, nameSeries, ownSeries, pickSeries, unplaced } from './home/series.ts'
 import { clothFromPixels } from './shelf/palette.ts'
-import { getLibrary, save, useStore } from './store.ts'
+import { countEarlier, getLibrary, save, useStore } from './store.ts'
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const tried = new Set<string>()
@@ -153,6 +154,19 @@ export function useSeriesNames(): number {
     return () => clearTimeout(timer)
   }, [books, offline, round])
   return left
+}
+
+/** Fills in what the shelf can tell by itself: genres, and the books someone must have read before a later one. */
+export function useOwnSense() {
+  const lib = useStore((s) => s.lib)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const of = ownGenres(getLibrary()?.books ?? [])
+      if (Object.keys(of).length) save({ do: 'genres', of }, false)
+      countEarlier()
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [lib?.books, lib?.readings, lib?.readers])
 }
 
 export function useTidying(): number {

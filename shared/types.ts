@@ -1,12 +1,14 @@
 export type ReaderId = 1 | 2
 export type Status = 'want' | 'reading' | 'read' | 'stopped'
-export type SourceKind = 'home' | 'libby' | 'ku' | 'kindle' | 'log'
+export type SourceKind = 'home' | 'libby' | 'ku' | 'kindle' | 'log' | 'goodreads'
 
 export interface Reader {
   id: ReaderId
   name: string
   ribbon: RibbonColour
   charm: CharmName
+  /** Having read a later book in a series, they have read the ones before it. */
+  earlier?: boolean
 }
 
 /** A library card, by name only. Its number is nobody else's business. */
@@ -163,4 +165,5 @@ export const SOURCE_WORDS: Record<SourceKind, string> = {
   ku: 'Kindle Unlimited',
   kindle: 'Kindle',
   log: 'Book log',
+  goodreads: 'Goodreads',
 }

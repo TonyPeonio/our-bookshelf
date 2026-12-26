@@ -377,6 +377,9 @@ input[aria-invalid='true'] { border-color: var(--rust); }
 .drop { display: grid; gap: 4px; justify-items: center; margin: 14px 0; padding: 26px 18px; text-align: center; cursor: pointer; border: 2px dashed #b39a72; }
 .drop:hover, .drop.over, .drop:focus-within { background: #fffaf0; border-color: var(--moss); }
 .steps { margin: 0 0 16px; padding-left: 1.3em; display: grid; gap: 8px; }
+.to-goodreads { margin: 26px 0 18px; padding-top: 18px; border-top: 2px solid var(--paper-edge); }
+.to-goodreads > .row { margin-top: 12px; }
+.files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; justify-items: start; }
 .bookmark { margin: 4px 0; background: #ffe39a; cursor: grab; }
 .linked { padding: 14px 18px; margin-bottom: 6px; background: var(--paper-edge); }
 .linked p { margin-bottom: 10px; }

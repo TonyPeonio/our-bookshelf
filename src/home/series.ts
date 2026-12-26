@@ -269,6 +269,12 @@ export function ownSeries(shelf: Shelved[]): InSeries {
         says.set(books[i].id, { series: name, seriesNo: null })
       }
     })
+    // "Lantern Road: Ember Falls", "Lantern Road: Hollow Hill" and one more like that are a series, even if nobody numbered them.
+    const front = books.map((b) => (/:\s/.test(b.title) ? beforeSubtitle(b.title) : null))
+    front.forEach((name, i) => {
+      if (!name || books[i].series === '' || says.get(books[i].id)) return
+      if (books.filter((b, n) => b.series !== '' && (sameSeries(front[n], name) || sameSeries(b.series, name))).length > 2) says.set(books[i].id, { series: name, seriesNo: null })
+    })
     /** What the shelf calls it. A reader can have a name of their own for it, such as "ACOTAR". */
     const called = (name: string) => {
       const here = books.filter((b) => b.series && sameSeries(b.series, name)).map((b) => b.series!)

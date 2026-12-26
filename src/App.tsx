@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'rea
 import { createPortal } from 'react-dom'
 import { hasRead, type ReaderId } from '../shared/types.ts'
 import { Button, Charm, Choice, Icon, RibbonMark, useTopPanel } from './bits.tsx'
-import { useSeriesNames, useTidying } from './details.ts'
+import { useOwnSense, useSeriesNames, useTidying } from './details.ts'
 import { logNews } from './logFile.ts'
 import { AddPanel } from './panels/AddPanel.tsx'
 import { BookPanel } from './panels/BookPanel.tsx'
@@ -56,6 +56,7 @@ function Home() {
   const show = picked in shows ? picked : 'all'
   const tidying = useTidying()
   const naming = useSeriesNames()
+  useOwnSense()
 
   useEffect(() => {
     document.title = lib.name
@@ -205,7 +206,7 @@ function Home() {
       {book && <BookPanel key={book.id} book={book} readers={lib.readers} cards={lib.cards} me={lib.me} onSeries={setSeriesOf} onClose={() => setBookId(null)} />}
       {open?.name === 'add' && <AddPanel lib={lib} start={open.tab} onClose={() => setOpen(null)} onAdded={onAdded} onSeries={setSeriesOf} />}
       {open?.name === 'import' && <ImportPanel lib={lib} start={open.from} onClose={() => setOpen(null)} />}
-      {open?.name === 'settings' && <SettingsPanel lib={lib} onClose={() => setOpen(null)} onLight={() => setLight(lightNow())} />}
+      {open?.name === 'settings' && <SettingsPanel lib={lib} onClose={() => setOpen(null)} onGoodreads={() => setOpen({ name: 'import', from: 'goodreads' })} onLight={() => setLight(lightNow())} />}
       {member && <SeriesPanel key={'series ' + member.id} book={member} books={books} removed={lib.removed} readers={lib.readers} cards={lib.cards} me={lib.me} onClose={() => setSeriesOf(null)} />}
     </>
   )

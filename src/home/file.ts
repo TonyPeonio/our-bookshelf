@@ -1,9 +1,11 @@
+import { tidyGenre } from '../../shared/genre.ts'
 import { toIsbn13 } from '../../shared/isbn.ts'
 import { sameSeries, titleKeys } from '../../shared/match.ts'
 import { fingerprint, mergeReading, planImport, type Step } from '../../shared/plan.ts'
 import type { Book, Card, FoundBook, ImportItem, Reader, ReaderId, Reading, ReadingFields, RemovedBook, Source } from '../../shared/types.ts'
 import { cardOf, libraryCard } from './cards.ts'
 import { safeCoverUrl } from './covers.ts'
+import { readBefore } from './own.ts'
 import type { InSeries } from './series.ts'
 
 /** A book as it is saved. Books taken off the shelf stay in the file, so they can be put back. */
@@ -46,6 +48,10 @@ export type Change =
   | { do: 'countries'; of: Record<string, string> }
   | { do: 'inSeries'; of: InSeries }
   | { do: 'dress'; ids: string[]; spine: string }
+  /** Genres for books that have none. With `chosen` a reader said so, and then it counts for all of them. */
+  | { do: 'genres'; of: Record<string, string>; chosen?: true }
+  /** Books that come before one that this reader has read, in the same series. */
+  | { do: 'earlier'; reader: ReaderId; ids: string[] }
   | { do: 'card'; card: Card }
   | { do: 'borrowed'; id: string; card: string; yes: boolean }
   | { do: 'remove'; id: string; at: number }
@@ -120,7 +126,7 @@ const EDITABLE = ['title', 'authors', 'series', 'seriesNo', 'isbn', 'pages', 'ye
 
 const newBook = (id: string, b: FoundBook, more: Pick<StoredBook, 'addedAt' | 'addedBy' | 'importId'>): StoredBook => ({
   ...BLANK_BOOK, ...more, id, title: b.title.trim(), authors: b.authors?.trim() ?? '', series: b.series || null, seriesNo: b.seriesNo || null,
-  isbn: b.isbn ? toIsbn13(b.isbn) : null, pages: b.pages || null, year: b.year || null, genre: b.genre || null, country: b.country || null, coverUrl: safeCoverUrl(b.coverUrl),
+  isbn: b.isbn ? toIsbn13(b.isbn) : null, pages: b.pages || null, year: b.year || null, genre: tidyGenre(b.genre), country: b.country || null, coverUrl: safeCoverUrl(b.coverUrl),
 })
 
 /** Fills in only what isn't known yet. */
@@ -128,7 +134,7 @@ const fillIn = (b: StoredBook, more: FoundBook): StoredBook => ({
   ...b,
   authors: b.authors || more.authors || '', series: b.series ?? (more.series || null), seriesNo: b.seriesNo ?? (more.seriesNo || null),
   isbn: b.isbn ?? (more.isbn || null), pages: b.pages ?? (more.pages || null), year: b.year ?? (more.year || null),
-  genre: b.genre ?? (more.genre || null), country: b.country ?? (more.country || null), coverUrl: b.coverUrl ?? safeCoverUrl(more.coverUrl),
+  genre: b.genre ?? tidyGenre(more.genre), country: b.country ?? (more.country || null), coverUrl: b.coverUrl ?? safeCoverUrl(more.coverUrl),
 })
 
 /** A log is kept by hand, so where it says an author is from beats what was looked up. */
@@ -221,6 +227,13 @@ function make(f: ShelfFile | null, c: Change): [ShelfFile | null, unknown?] {
     }
     case 'dress':
       return [{ ...f, books: f.books.map((b) => (c.ids.includes(b.id) ? { ...b, seriesSpine: c.spine } : b)) }]
+    case 'genres':
+      return [{ ...f, books: f.books.map((b) => (b.id in c.of && (c.chosen || b.genre === null) ? { ...b, genre: c.of[b.id] } : b)) }]
+    case 'earlier': {
+      const ids = readBefore(f, c.reader).filter((id) => c.ids.includes(id))
+      if (!ids.length) return [f]
+      return [{ ...f, readings: [...f.readings, ...ids.map((bookId): Reading => ({ ...BLANK_READING, bookId, readerId: c.reader, status: 'read' }))] }]
+    }
     case 'card': {
       const known = f.cards.some((k) => k.id === c.card.id)
       return [{ ...f, cards: known ? f.cards.map((k) => (k.id === c.card.id ? c.card : k)) : [...f.cards, c.card] }]
