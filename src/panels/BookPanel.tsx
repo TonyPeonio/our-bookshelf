@@ -138,8 +138,9 @@ function EditForm({ book, onDone }: { book: BookView; onDone: () => void }) {
         const isbn = toIsbn13(f.isbn)
         const coverUrl = f.coverUrl.trim() || null
         const ok = editBook(book.id, {
-          title: f.title.trim(), authors: f.authors.trim(), seriesNo: f.seriesNo.trim() || null,
-          // Taking the series out is an answer too, so it isn't looked up again.
+          title: f.title.trim(), authors: f.authors.trim(),
+          // Taking the series or its number out is an answer too, so it isn't looked up again.
+          seriesNo: f.seriesNo.trim() || (book.seriesNo === null ? null : ''),
           series: f.series.trim() || (book.series === null ? null : ''),
           genre: f.genre.trim() || null, pages: parseInt(f.pages, 10) || null, year: parseInt(f.year, 10) || null, country: f.country || null, isbn, coverUrl,
           // A new cover gets to choose the spine colour again.

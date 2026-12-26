@@ -16,7 +16,7 @@ export const saveMe = (id: 1 | 2) => localStorage.setItem(ME, String(id))
 /** Books whose series has been asked about, so it isn't asked again at every visit. After two months it's worth another try. */
 const ASKED = 'shelf-asked'
 /** Goes up when we get better at asking, so that everything is asked once more. */
-const ASKED_HOW = 2
+const ASKED_HOW = 3
 export function savedAsked(): Set<string> {
   try {
     const { v, since, books } = JSON.parse(localStorage.getItem(ASKED)!) as { v?: number; since: number; books: string[] }

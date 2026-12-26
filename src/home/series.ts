@@ -1,5 +1,6 @@
-import { mostCommon } from '../../shared/lists.ts'
-import { authorKey, plain, sameSeries, ShelfIndex, splitSeries, titleKeys } from '../../shared/match.ts'
+import { groupBy, mostCommon } from '../../shared/lists.ts'
+import { authorKey, personKey, plain, sameSeries, seriesKey, ShelfIndex, splitSeries, titleKeys } from '../../shared/match.ts'
+import { perhapsSeries, readSeries, readTitle, type Told } from '../../shared/titles.ts'
 import type { Book, FoundBook } from '../../shared/types.ts'
 import { ask, firstAuthor, spellings } from './authors.ts'
 import { DOC_FIELDS, fromDoc, getJson, NO_ANSWER, OL, type OlDoc } from './lookup.ts'
@@ -236,6 +237,62 @@ export function calledHere(s: { name: string; books: FoundBook[] }, all: { name:
 
 export type InSeries = Record<string, { series: string; seriesNo: string | null }>
 
+/** A book that could do with a series, or with its place in one. An empty name is one that a reader took out on purpose. */
+export const unplaced = (b: Pick<Book, 'series' | 'seriesNo'>) => b.series === null || (!!b.series && b.seriesNo === null)
+
+/** Remembers what each title says, because the shelf is gone over again after every change. */
+const remembered = <T,>(read: (title: string) => T) => {
+  const seen = new Map<string, T>()
+  return (title: string): T => {
+    if (!seen.has(title)) seen.set(title, read(title))
+    return seen.get(title)!
+  }
+}
+const told = remembered<Told | null>(readTitle)
+const perhaps = remembered<string | null>(perhapsSeries)
+
+/** Works out the series that the titles on the shelf give away. This asks nobody, so it takes no time. */
+export function ownSeries(shelf: Shelved[]): InSeries {
+  const out: InSeries = {}
+  for (const books of groupBy(shelf, (b) => (b.authors ? personKey(b.authors) : '')).values()) {
+    if (!books.some(unplaced)) continue
+    const says = new Map(books.map((b) => [b.id, b.series === '' ? null : told(b.title)]))
+    const named = [...says.values()].filter((t) => !!t)
+    const times = (name: string) =>
+      books.filter((b) => { const t = says.get(b.id); return sameSeries(b.series, name) || sameSeries(t?.series, name) || sameSeries(t?.or, name) }).length
+    // "Lantern Road: Ember Falls, Book 2" can be read both ways. The name that more books share is the series.
+    for (const [id, t] of says) if (t?.or && times(t.or) > times(t.series)) says.set(id, { series: t.or, seriesNo: t.seriesNo })
+    // "A Hercule Poirot Mystery" is a series once there are two of them.
+    const maybe = books.map((b) => (b.series === '' || says.get(b.id) ? null : perhaps(b.title)))
+    maybe.forEach((name, i) => {
+      if (name && maybe.filter((m) => sameSeries(m, name)).length + books.filter((b) => sameSeries(b.series, name)).length + named.filter((t) => sameSeries(t.series, name)).length > 1) {
+        says.set(books[i].id, { series: name, seriesNo: null })
+      }
+    })
+    /** What the shelf calls it. A reader can have a name of their own for it, such as "ACOTAR". */
+    const called = (name: string) => {
+      const here = books.filter((b) => b.series && sameSeries(b.series, name)).map((b) => b.series!)
+      const alias = books.filter((b) => b.series && sameSeries(says.get(b.id)?.series, name) && (!b.seriesNo || b.seriesNo === says.get(b.id)?.seriesNo)).map((b) => b.series!)
+      return mostCommon(here) ?? mostCommon(alias) ?? mostCommon([...says.values()].flatMap((t) => (t && sameSeries(t.series, name) ? [t.series] : [])).sort((a, b) => b.length - a.length)) ?? name
+    }
+    const put = (b: Shelved, name: string, seriesNo: string | null) => {
+      if (b.series === null || (b.series && b.seriesNo === null && seriesNo && sameSeries(b.series, name))) out[b.id] = { series: b.series || name, seriesNo: b.seriesNo ?? seriesNo }
+    }
+    for (const b of books) {
+      const t = says.get(b.id)
+      if (t) put(b, called(t.series), t.seriesNo)
+    }
+    // "Goblin Accountant" and "Goblin Accountant 2" give each other away.
+    const after = books.map((b) => (out[b.id] ? { ...b, ...out[b.id] } : b))
+    for (const b of after.filter(unplaced)) {
+      const [s] = fromTitles(b, after)
+      const no = s?.books.find((x) => x.id === b.id)?.seriesNo
+      if (no) put(books.find((x) => x.id === b.id)!, called(s.name), no)
+    }
+  }
+  return out
+}
+
 /** Works out the series of one author's books on the shelf. */
 export function whichSeries(author: string, shelf: Shelved[], wiki: WikiPart[], shelves: OlSeries[]): InSeries {
   const found = new Map<string, { name: string; no: string | null; size: number }[]>()
@@ -255,7 +312,7 @@ export function whichSeries(author: string, shelf: Shelved[], wiki: WikiPart[], 
     const best = all.sort((x, y) => Number(!!said(y)) - Number(!!said(x)) || Number(!!y.no) - Number(!!x.no) || y.size - x.size)[0]
     if (b.series) {
       const no = all.find((x) => sameSeries(x.name, b.series))?.no
-      if (!b.seriesNo && no) out[b.id] = { series: b.series, seriesNo: no }
+      if (b.seriesNo === null && no) out[b.id] = { series: b.series, seriesNo: no }
     } else if (best) out[b.id] = { series: said(best) ?? best.name, seriesNo: best.no }
   }
   return out
@@ -285,6 +342,76 @@ export async function nameSeries(authors: string[], shelf: Shelved[]): Promise<{
     Object.assign(of, whichSeries(author, mine, (wiki ?? []).filter((r) => names.includes(r.name?.value ?? '')), [...shelves.values()]))
   }
   return { of, sure: !!wiki && !!ol }
+}
+
+/* ---------- One book, by what is printed in its editions ---------- */
+
+export interface OlEditionDoc {
+  title?: string
+  subtitle?: string
+  series?: string[]
+  publishers?: string[]
+  languages?: { key: string }[]
+}
+/** What a publisher calls a row of its own books. */
+const PUBLISHERS =
+  /\b(classics?|penguin|puffin|vintage|signet|bantam|folio|everyman'?s?|oxford|norton|dover|wordsworth|collins|barnes|harlequin|silhouette|mills (and|&) boon|avon|berkley|paperbacks?|hardcovers?|press|publish\w*|editions?|large print|thorndike|readers?|reading|literature|bestsellers?|collection|book club|reese'?s?|oprah'?s?|audio|sparknotes|study|masterpieces?|mass market|modern library|library of|public library|fiction|contemporar\w+|electronic resource|kindle|movie|film|studios?|brilliance\w*|audible|works of|selected works|collected works)\b|\bbooks$/i
+
+/** The series that the editions of a book mention, the most mentioned first. */
+export function fromEditions(editions: OlEditionDoc[]): { name: string; no: string | null }[] {
+  const english = editions.filter((e) => !e.languages?.length || e.languages.some((l) => l.key.endsWith('/eng')))
+  const said = english
+    .flatMap((e) => {
+      const all = [...(e.series ?? []).map(readSeries), readTitle([e.title, e.subtitle].filter(Boolean).join(': '))].filter((t) => !!t)
+      const own = all.filter((t) => !PUBLISHERS.test(t.series) && !e.publishers?.some((p) => sameSeries(p, t.series)))
+      // An edition has one vote for each name.
+      return [...new Map(own.map((t) => [seriesKey(t.series), t])).values()]
+    })
+  const groups = [...groupBy(said, (t) => seriesKey(t.series)).values()].sort((a, b) => b.length - a.length)
+  return groups
+    // Old books come out in a new row of some publisher every few years. A series of its own is what most of them agree on.
+    .filter((g) => {
+      const numbered = g.some((t) => place(t.seriesNo))
+      return g.length > 1 && numbered ? true : g.length >= said.length * 0.4 && g.length >= english.length * (numbered ? 0.03 : 0.1)
+    })
+    .map((g) => ({ name: tidyName(mostCommon(g.map((t) => t.series))!), no: mostCommon(g.map((t) => place(t.seriesNo)).filter((n) => !!n) as string[]) ?? null }))
+}
+
+/** Asks Open Library what the editions of one book say. Undefined when nobody answered. */
+export async function askEditions(book: Pick<Shelved, 'title' | 'authors'>): Promise<{ name: string; no: string | null }[] | undefined> {
+  const same = new ShelfIndex([{ id: 'x', title: book.title, authors: book.authors, isbn: null }])
+  const author = firstAuthor(book.authors)
+  // "Zodiac Academy: The Awakening" can be listed as just "The Awakening".
+  const names = [book.title.split(/\s*[:(]/)[0], book.title.split(/:\s+/)[1]].filter(Boolean)
+  for (const name of names) {
+    const q = `title:${quoted(name)} author:${quoted(author)}`
+    const found = await getJson<{ docs: (OlSeriesDoc & { key: string })[] }>(`${OL}/search.json?q=${encodeURIComponent(q)}&limit=5&sort=editions&fields=key,${FIELDS}`)
+    if (found === undefined) return undefined
+    const docs = found?.docs ?? []
+    const work = docs.find((d) =>
+      oneBook(d) &&
+      // It can be filed as "Zodiac Academy 2: Ruthless Fae", with the writers the other way round.
+      ([d.title, d.title.split(/:\s+/).at(-1)!].some((title) => (d.author_name ?? ['']).some((authors) => same.find({ title, authors }))) || (name !== names[0] && plain(d.title) === plain(name)))) ??
+      // It was asked for by title and author, so when only one book has both, that's it, whatever it is filed under.
+      (docs.length === 1 && oneBook(docs[0]) ? docs[0] : undefined)
+    if (!work) continue
+    if (work.series_name?.length) return work.series_name.map((s, i) => ({ name: tidyName(s), no: place(work.series_position?.[i]) }))
+    const editions = await getJson<{ entries: OlEditionDoc[] }>(`${OL}${work.key}/editions.json?limit=60`)
+    return editions === undefined ? undefined : fromEditions(editions?.entries ?? [])
+  }
+  return []
+}
+
+/** Picks the name that the shelf already has for one of these, or else the first. */
+export function pickSeries(book: Shelved, said: { name: string; no: string | null }[], shelf: Shelved[]): InSeries {
+  const here = shelf.filter((b) => b.series && b.id !== book.id && authorKey(firstAuthor(b.authors)) === authorKey(firstAuthor(book.authors)))
+  if (book.series) {
+    const no = said.find((s) => sameSeries(s.name, book.series))?.no
+    return no ? { [book.id]: { series: book.series, seriesNo: no } } : {}
+  }
+  const known = said.flatMap((s) => { const b = here.find((x) => sameSeries(x.series, s.name)); return b ? [{ name: b.series!, no: s.no }] : [] })
+  const best = known[0] ?? said[0]
+  return best ? { [book.id]: { series: best.name, seriesNo: best.no } } : {}
 }
 
 /* ---------- The whole series of one book ---------- */

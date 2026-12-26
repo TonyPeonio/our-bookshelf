@@ -166,6 +166,56 @@ test('when nobody knows the series, its author’s other books are there to pick
   await saved(shelf, (text) => text.split('"series":"The Beach Books"').length === 3)
 })
 
+test('a shelf full of long titles is put in order by itself', async () => {
+  const other = await startShelf()
+  try {
+    const add = (id, title, authors = 'Mira Vale') => ({ do: 'add', id, at: 1, by: 1, book: { title, authors, pages: 300, coverUrl: null }, home: true, readBy: [1] })
+    fillShelf(other, [
+      add('a', 'Moss Kingdom Book 1'), add('b', 'Fernlight: Moss Kingdom, Book Two'), add('c', 'Moss Kingdom #3: Barkskin'), add('d', 'Rootbound (Book 4 of the Moss Kingdom)'), add('e', 'A Day Alone'),
+      add('f', 'Brine', 'Jory Penn'), add('g', 'Kelp', 'Jory Penn'), add('h', 'Old Tale', 'Jory Penn'),
+    ])
+    const editions = {
+      Brine: { author: 'Jory Penn', entries: [{ title: 'Brine', series: ['Tidepool Tales, 1'] }, { title: 'Brine', series: ['Tidepool Tales'] }] },
+      Kelp: { author: 'Jory Penn', entries: [{ title: 'Kelp: Tidepool Tales Book 2' }] },
+      'Old Tale': { author: 'Jory Penn', entries: [{ title: 'Old Tale', series: ['Penguin Classics'] }] },
+    }
+    const p = await openDevice(browser, other, { me: 1, editions, viewport: { width: 1100, height: 860 } })
+    // Opened in a tab that nobody looks at yet.
+    await p.addInitScript(() => Object.defineProperty(document, 'visibilityState', { get: () => (sessionStorage.getItem('looking') ? 'visible' : 'hidden') }))
+    await p.goto(other.origin)
+    const says = (label) => p.locator(`.spine[aria-label*="${label}"]`).waitFor()
+    for (const no of [1, 2, 3, 4]) await says(`Book ${no} of Moss Kingdom`)
+    await p.waitForTimeout(1500)
+    assert.equal(await p.locator('.spine[aria-label*="Tidepool"]').count(), 0, 'nobody is asked meanwhile')
+    // Coming back to it is enough to go on.
+    await p.evaluate(() => {
+      sessionStorage.setItem('looking', '1')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    for (const no of [1, 2]) await says(`Book ${no} of Tidepool Tales`)
+    await picture(p, 'series-by-title')
+    const label = (title) => p.locator('.spine', { hasText: title }).getAttribute('aria-label')
+    for (const title of ['A Day Alone', 'Old Tale']) assert.doesNotMatch(await label(title), /(Book|Part) .*of/)
+
+    // Taken out by hand, it stays out.
+    await p.locator('.spine[aria-label*="Book 3 of Moss"]').click()
+    await p.getByRole('button', { name: 'Edit details' }).click()
+    await p.getByLabel('Series', { exact: true }).fill('')
+    await p.getByLabel('Number', { exact: true }).fill('')
+    await p.getByRole('button', { name: 'Save changes' }).click()
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(1500)
+    await p.reload()
+    await says('Book 4 of Moss Kingdom')
+    await p.waitForTimeout(1500)
+    assert.doesNotMatch(await label('Barkskin'), /Moss Kingdom\. /)
+    assert.deepEqual(p.troubles, [])
+    await p.context().close()
+  } finally {
+    await other.stop()
+  }
+})
+
 test('it fits on a phone, and says when nobody answers', async () => {
   const phone = await openDevice(browser, shelf, { me: 2, known, series, storage: { light: 'evening' }, viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   await phone.goto(shelf.origin)

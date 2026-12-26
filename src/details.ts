@@ -5,7 +5,7 @@ import { firstAuthor } from './home/authors.ts'
 import { coverSrc, readable } from './home/covers.ts'
 import { saveAsked, savedAsked } from './home/drawer.ts'
 import { findDetails } from './home/lookup.ts'
-import { nameSeries } from './home/series.ts'
+import { askEditions, nameSeries, ownSeries, pickSeries, unplaced } from './home/series.ts'
 import { clothFromPixels } from './shelf/palette.ts'
 import { getLibrary, save, useStore } from './store.ts'
 
@@ -80,17 +80,19 @@ let asked: Set<string> | null = null
 let naming = false
 let restUntil = 0
 
-/** An empty name is one that a reader took out on purpose. */
 const unnamed = () => {
   asked ??= savedAsked()
-  return (getLibrary()?.books ?? []).filter((b) => (b.series === null || (b.series && !b.seriesNo)) && firstAuthor(b.authors) && !asked!.has(askedAs(b)))
+  return (getLibrary()?.books ?? []).filter((b) => unplaced(b) && firstAuthor(b.authors) && !asked!.has(askedAs(b)))
 }
+const away = () => document.visibilityState !== 'visible' || !navigator.onLine
 
-async function nameThem() {
+/** First everything by the same authors at once, and then one by one the books that nobody knew. */
+async function nameThem(say: (left: number) => void) {
   naming = true
   try {
     for (let books = unnamed(); books.length; books = unnamed()) {
-      if (document.visibilityState !== 'visible' || !navigator.onLine) return
+      say(books.length)
+      if (away()) return
       const authors = [...new Set(books.map((b) => firstAuthor(b.authors)))].slice(0, AUTHORS_AT_ONCE)
       const these = books.filter((b) => authors.includes(firstAuthor(b.authors)))
       const answer = await nameSeries(authors, getLibrary()?.books ?? [])
@@ -99,24 +101,58 @@ async function nameThem() {
       if (!answer?.sure) restUntil = Date.now() + 10 * 60000
       if (answer && Object.keys(answer.of).length) save({ do: 'inSeries', of: answer.of }, false)
       if (!answer?.sure) return
-      these.forEach((b) => asked!.add(askedAs(b)))
-      saveAsked(asked!)
-      await pause(1500)
+      for (const { id } of these) {
+        // It can have been named meanwhile, by hand or by its neighbour.
+        const b = getLibrary()?.books.find((x) => x.id === id)
+        if (b && unplaced(b)) {
+          if (away()) return
+          const said = await askEditions(b)
+          const lib = getLibrary()
+          if (!lib) return
+          if (!said) return void (restUntil = Date.now() + 10 * 60000)
+          const of = pickSeries(b, said, lib.books)
+          if (Object.keys(of).length) save({ do: 'inSeries', of }, false)
+          await pause(600)
+        }
+        if (b) asked!.add(askedAs(b))
+        saveAsked(asked!)
+        say(unnamed().length)
+      }
+      await pause(1000)
     }
   } finally {
     naming = false
+    say(0)
   }
 }
 
-/** Quietly finds out which series books belong to, for the ones that don't say. */
-export function useSeriesNames() {
+/** Quietly finds out which series books belong to, for the ones that don't say. Tells how many are left to look up. */
+export function useSeriesNames(): number {
+  const [left, setLeft] = useState(0)
   const books = useStore((s) => s.lib?.books)
   const offline = useStore((s) => s.offline)
+  const [round, setRound] = useState(0)
+  // It stops when nobody is looking or nobody answers, and picks up again from there.
   useEffect(() => {
-    if (offline || naming || Date.now() < restUntil || !unnamed().length) return
-    const timer = setTimeout(() => !naming && void nameThem(), 500)
+    const again = () => void (document.visibilityState === 'visible' && setRound((n) => n + 1))
+    const timer = setInterval(again, 5 * 60000)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', again)
+    }
+  }, [])
+  useEffect(() => {
+    if (!books?.some(unplaced)) return
+    const timer = setTimeout(() => {
+      // Most titles say it themselves, one way or another.
+      const of = ownSeries(getLibrary()?.books ?? [])
+      if (Object.keys(of).length) save({ do: 'inSeries', of }, false)
+      else if (!offline && !naming && Date.now() >= restUntil && unnamed().length) void nameThem(setLeft)
+    }, 500)
     return () => clearTimeout(timer)
-  }, [books, offline])
+  }, [books, offline, round])
+  return left
 }
 
 export function useTidying(): number {

@@ -55,7 +55,7 @@ function Home() {
   // The card may have been taken away since.
   const show = picked in shows ? picked : 'all'
   const tidying = useTidying()
-  useSeriesNames()
+  const naming = useSeriesNames()
 
   useEffect(() => {
     document.title = lib.name
@@ -194,7 +194,9 @@ function Home() {
             ? `Showing ${shown} of ${books.length}.`
             : tidying > 0
               ? `Finding covers and page counts. ${tidying} to go.`
-              : ''}
+              : naming > 0
+                ? `Finding out which books are in a series. ${naming} to go.`
+                : ''}
         {filtered && shown > 0 && !offline && !trouble && <button type="button" className="link" onClick={clear}>Show every book</button>}
       </p>
 

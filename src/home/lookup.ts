@@ -27,7 +27,8 @@ interface OlEdition {
 export async function getJson<T>(url: string): Promise<T | null | undefined> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(12000), referrerPolicy: 'no-referrer' })
-    return res.ok ? ((await res.json()) as T) : res.status >= 500 ? undefined : null
+    // 429 is "not so fast".
+    return res.ok ? ((await res.json()) as T) : res.status >= 500 || res.status === 429 ? undefined : null
   } catch {
     return undefined
   }

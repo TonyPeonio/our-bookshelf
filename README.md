@@ -90,7 +90,7 @@ As soon as there are two books of a series, they become a matched set: the same 
 
 A spine is as thick as its book is long: twice the pages, twice the thickness. Page counts come from your log, from the copy you scanned or from Open Library, and you can type one yourself under **Edit details**. If nobody knows how long a book is, it gets about the thickness of the rest of its series, or of its author's other books. Books under 200 pages are all equally thin, so that you can still read and tap them.
 
-Books that don't say which series they are in are looked up quietly, by author, in the same two places. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
+Most books get their series from their own title: "Ember Falls (The Lantern Road Book 2)", "The Lantern Road: Book Two" and "The Lantern Road 2" all end up as the second book of The Lantern Road. That happens by itself for every book on the shelf. The rest are looked up quietly in the same two places, first by author and then one book at a time, for as long as the page is open. The line under the shelf says how many are left. If it's wrong, change it or empty it under **Edit details**, and it stays that way.
 
 ## How often you've read a book
 
