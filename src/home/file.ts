@@ -154,7 +154,7 @@ const markOf = (bookId: string, what: ReaderId | string) => bookId + '/' + what
 export const rowKey = (i: Pick<ImportItem, 'kind' | 'externalId'>) => i.kind + '/' + i.externalId
 /** The same row, without saying whether it was read. */
 export const withoutMark = (i: ImportItem): ImportItem => ({ ...i, status: null, finishedOn: null, times: null })
-const forMatching = (books: StoredBook[]) => books.map(({ id, title, authors, isbn, removedAt }) => ({ id, title, authors, isbn, removed: !!removedAt }))
+const forMatching = (books: StoredBook[]) => books.map(({ id, title, authors, isbn, series, seriesNo, removedAt }) => ({ id, title, authors, isbn, series, seriesNo, removed: !!removedAt }))
 
 /** What an import would do, going by all that is saved: also the books that were taken off. */
 export const planFor = (f: ShelfFile, items: ImportItem[], newId?: () => string): Step[] => planImport(forMatching(f.books), f.sources, items, f.readings, newId)

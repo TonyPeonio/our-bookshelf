@@ -1,4 +1,5 @@
 import { toIsbn13 } from './isbn.ts'
+import { volumeOf } from './titles.ts'
 
 export const plain = (s: string) =>
   s
@@ -67,13 +68,18 @@ export interface Matchable {
   title: string
   authors: string
   isbn: string | null
+  series?: string | null
+  seriesNo?: string | null
 }
 
 interface Entry {
   id: string
   author: string
   hasSubtitle: boolean
+  /** Set when the number is all that tells it from the other books of its series. */
+  volume: string | null
 }
+const apart = (a: string | null, b: string | null) => !!a && !!b && a !== b && Number(a) !== Number(b)
 
 /** Finds the book on the shelf that a scanned or imported book already is. */
 export class ShelfIndex {
@@ -90,18 +96,21 @@ export class ShelfIndex {
     if (isbn && !this.byIsbn.has(isbn)) this.byIsbn.set(isbn, b.id)
     const { full, base } = titleKeys(b.title)
     if (!full) return
-    const entry = { id: b.id, author: authorKey(b.authors), hasSubtitle: full !== base }
+    const entry = { id: b.id, author: authorKey(b.authors), hasSubtitle: full !== base, volume: volumeOf(b.title, b.series, b.seriesNo) }
     push(this.byFull, full, entry)
     push(this.byBase, base, entry)
   }
 
-  find(b: { title: string; authors: string; isbn?: string | null }): string | null {
+  find(b: { title: string; authors: string; isbn?: string | null; series?: string | null; seriesNo?: string | null }): string | null {
     const isbn = toIsbn13(b.isbn)
     if (isbn && this.byIsbn.has(isbn)) return this.byIsbn.get(isbn)!
     const { full, base } = titleKeys(b.title)
     if (!full) return null
     const author = authorKey(b.authors)
-    const exact = this.byFull.get(full) ?? []
+    // "Ember Falls (Book 2)" is not "Ember Falls (Book 1)".
+    const volume = volumeOf(b.title, b.series, b.seriesNo)
+    const couldBe = (e: Entry) => !apart(e.volume, volume)
+    const exact = (this.byFull.get(full) ?? []).filter(couldBe)
     const hit = exact.find((e) => e.author === author)
     if (hit) return hit.id
     // A missing author still matches, but only when there is no doubt which book it is.
@@ -109,7 +118,7 @@ export class ShelfIndex {
     if (!author) return null
     // "Educated" is "Educated: A Memoir", but "Star Wars: Thrawn" is not "Star Wars: Dark Force Rising",
     // so one of the two has to have no subtitle at all.
-    const loose = (this.byBase.get(base) ?? []).filter((e) => e.author === author)
+    const loose = (this.byBase.get(base) ?? []).filter((e) => e.author === author && couldBe(e))
     if (full === base) return loose.length === 1 ? loose[0].id : null
     return loose.find((e) => !e.hasSubtitle)?.id ?? null
   }

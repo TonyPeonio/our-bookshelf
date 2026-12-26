@@ -60,12 +60,12 @@ export function planImport(
     const wrong = source ? undefined : misread(item)
     const bookId = found ?? wrong
     if (bookId && wrong && wrong !== found && !removed.has(bookId)) {
-      index.add({ id: bookId, title: item.title, authors: item.authors, isbn: null })
+      index.add({ ...item, id: bookId, isbn: null })
       return { do: 'update', item, bookId, misread: wrong }
     }
     if (!bookId) {
       const id = newId()
-      index.add({ id, title: item.title, authors: item.authors, isbn: item.isbn ?? null })
+      index.add({ ...item, id, isbn: item.isbn ?? null })
       return { do: 'add', item, bookId: id }
     }
     if (removed.has(bookId)) return { do: 'leave', item, bookId }

@@ -60,6 +60,24 @@ describe('recognising the same book', () => {
     expect(find('Emma', 'Alexander McCall Smith')).toBeNull()
     expect(find('Educated')).toBeNull()
   })
+  it('keeps books apart that only a number tells apart', () => {
+    const index = new ShelfIndex([
+      { id: 'first', title: 'Ember School: The Trials (Book 1)', authors: 'Ada Finch', isbn: null },
+      { id: 'road', title: 'Lantern Road', authors: 'Bo Marsh', isbn: null, series: 'The Lantern Road', seriesNo: '1' },
+      { id: 'tide', title: 'Tidewater', authors: 'Bo Marsh', isbn: null, series: 'The Lantern Road', seriesNo: '4' },
+    ])
+    const find = (title: string, authors: string, series?: string, seriesNo?: string) => index.find({ title, authors, series, seriesNo })
+    expect(find('Ember School: The Trials (Book 2)', 'Ada Finch')).toBeNull()
+    expect(find('Ember School: The Trials (Book Two)', 'Ada Finch')).toBeNull()
+    for (const same of ['Ember School: The Trials (Book One)', 'Ember School: The Trials', 'Ember School: The Trials (Kindle Edition)']) expect(find(same, 'Ada Finch')).toBe('first')
+    expect(find('Lantern Road (The Lantern Road, #2)', 'Bo Marsh')).toBeNull()
+    expect(find('Lantern Road', 'Bo Marsh', 'The Lantern Road', '2')).toBeNull()
+    expect(find('Lantern Road', 'Bo Marsh', 'The Lantern Road', '1.0')).toBe('road')
+    expect(find('Lantern Road', 'Bo Marsh')).toBe('road')
+    // One with a title of its own is the same book, whatever number a list gives it.
+    expect(find('Tidewater (The Lantern Road Book 5)', 'Bo Marsh')).toBe('tide')
+    expect(find('Tidewater', 'Bo Marsh', 'The Lantern Road', '3')).toBe('tide')
+  })
   it('reads author names either way round', () => {
     for (const n of ['Ursula K. Le Guin', 'Le Guin, Ursula K.', 'Ursula K. Le Guin; Someone Else']) expect(authorKey(n)).toBe('guin')
     expect(authorKey('Terry Pratchett and Neil Gaiman')).toBe('pratchett')

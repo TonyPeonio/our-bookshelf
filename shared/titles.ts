@@ -87,6 +87,24 @@ function read(part: string, { inBrackets = false, alone = false } = {}): Found |
   return series ? { series, seriesNo: null } : null
 }
 
+const bareName = (s: string) => wordsOf(s.toLowerCase()).filter((w) => !/^(the|a|an|series|saga)$/.test(w)).join(' ')
+
+/**
+ * The number, when nothing else tells a book from the rest of its series: "Ember Falls (Book 2)", or "The Lantern Road"
+ * that is the second of The Lantern Road. "Ember Falls (The Lantern Road Book 2)" has a title of its own, so its number doesn't matter.
+ */
+export function volumeOf(raw: string, series?: string | null, seriesNo?: string | null): string | null {
+  const whole = raw.replace(/\s+/g, ' ').trim()
+  const [, before, inside] = whole.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]$/) ?? []
+  const said = inside?.trim().match(NAME_THEN_NUMBER)
+  const no = said ? numberOf(said[2]) : seriesNo
+  const name = said ? said[1].trim() : (series ?? '')
+  if (!no || (!said && !name)) return null
+  if (said && describes(name)) return no
+  const own = (said ? before : whole).split(BETWEEN).filter((part) => !describes(part)).join(' ')
+  return bareName(own) === bareName(name) ? no : null
+}
+
 /** The series has the title's own name: "Ember Falls 2 (Book 2)". */
 const ownName = (title: string, no: string | null) => nameOf(no ? title.replace(new RegExp(`[\\s,]+#?${no.replace('.', '\\.')}$`), '') : title)
 const BRACKETS = /\s*[([]([^()[\]]+)[)\]]/g

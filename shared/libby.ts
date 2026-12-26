@@ -2,6 +2,7 @@ import { parseCsv } from './csv.ts'
 import { parseDay } from './dates.ts'
 import { toIsbn13 } from './isbn.ts'
 import { authorKey, hash, splitSeries, titleKeys } from './match.ts'
+import { volumeOf } from './titles.ts'
 import type { ImportItem, ReaderId } from './types.ts'
 
 interface LibbyEvent {
@@ -84,7 +85,8 @@ export function parseLibby(text: string, reader: ReaderId, today = localDay(new 
   for (const e of events) {
     if (!e.title) continue
     const audio = /audio/i.test(e.format) ? 'audio' : 'book'
-    const key = `${titleKeys(e.title).full}|${authorKey(e.author)}|${audio}`
+    const volume = volumeOf(e.title)
+    const key = `${titleKeys(e.title).full}|${authorKey(e.author)}|${audio}${volume && volume !== '1' ? '|' + volume : ''}`
     groups.set(key, [...(groups.get(key) ?? []), e])
   }
   return [...groups]

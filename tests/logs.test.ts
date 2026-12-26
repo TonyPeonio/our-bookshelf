@@ -26,6 +26,17 @@ describe('a log with no headings', () => {
     expect(brief([['Emma by Jane Austen'], ['The Hobbit - J.R.R. Tolkien']]).map((r) => r.slice(0, 2))).toEqual([['Emma', 'Jane Austen'], ['The Hobbit', 'J.R.R. Tolkien']]))
 })
 
+describe('a log where the books of a series share a title', () => {
+  const rows = [['Title', 'Author', 'Series', 'Book #', 'Finished'], ['Dungeon Fern', 'Ada Finch', 'Dungeon Fern', 1, '2024-01-05'], ['Dungeon Fern', 'Ada Finch', 'Dungeon Fern', 2, '2024-02-05'], ['Dungeon Fern (Book 3)', 'Ada Finch', '', '', '2024-03-05'], ['Dungeon Fern', 'Ada Finch', 'Dungeon Fern', 2, '2024-09-05']]
+  it('has all of them, and knows a second reading from a second book', () => {
+    const items = read(rows)
+    expect(items.map((i) => [i.finishedOn, i.times])).toEqual([['2024-01-05', undefined], ['2024-09-05', 2], ['2024-03-05', undefined]])
+    expect(new Set(items.map((i) => i.externalId)).size).toBe(3)
+    // The first is known by the same name as ever.
+    expect(items[0].externalId).toBe(read([['Title', 'Author'], ['Dungeon Fern', 'Ada Finch']])[0].externalId)
+  })
+})
+
 describe('a log with a column for each reader', () => {
   it('has ticks', () =>
     expect(brief([['Title', 'Author', 'Wren', 'Rowan'], ['Emma', 'Jane Austen', 'x', ''], ['Dune', 'Frank Herbert', 'x', 'x'], ['Circe', 'Madeline Miller', 'no', '']]).map((r) => [r[0], r[2], r[3]])).toEqual([

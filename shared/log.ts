@@ -2,6 +2,7 @@ import { countryCode } from './countries.ts'
 import { dayComesFirst, parseDay } from './dates.ts'
 import { toIsbn13 } from './isbn.ts'
 import { authorKey, hash, ShelfIndex, splitSeries, titleKeys } from './match.ts'
+import { volumeOf } from './titles.ts'
 import type { ImportItem, Reader, ReaderId, Status } from './types.ts'
 
 export type Cell = string | number | boolean | Date | null | undefined
@@ -397,10 +398,9 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
       const pages = parseInt(word(get('pages')).replace(/[, ]/g, ''), 10)
       const year = Number(parseDay(get('year'))?.slice(0, 4))
       const { full } = titleKeys(rawTitle)
-      const idFor = (who: ReaderId[]) => hash(`${who.join()}|${full}|${authorKey(authors)}`).toString(36)
       const item: ImportItem = {
         kind: 'log',
-        externalId: idFor(readers),
+        externalId: '',
         title: named.title.slice(0, 400),
         authors,
         series: (NO.test(series) ? '' : series.slice(0, 200)) || named.series,
@@ -420,6 +420,11 @@ export function logToItems(sheets: LogSheet[], mapping: Mapping, opts: LogOption
         ...(times > 1 && times < 1000 ? { times } : {}),
         atHome: /^(y|yes|true|x|1|✓|✔|own(ed)?)/.test(owned) || (onShelf && /\b(own(ed)?|bought|purchased?|home|our shelf|my shelf|gift)\b/i.test(where)),
       }
+      // Books that share a title have their number in the id. The first goes without, as it always has.
+      const volume = volumeOf(rawTitle, item.series, item.seriesNo)
+      const which = volume && volume !== '1' ? '|' + volume : ''
+      const idFor = (who: ReaderId[]) => hash(`${who.join()}|${full}|${authorKey(authors)}${which}`).toString(36)
+      item.externalId = idFor(readers)
       const keep = (i: ImportItem) => {
         const before = items.get(i.externalId)
         const now = { ...i, days: i.status === 'read' && i.finishedOn ? [i.finishedOn] : [] }
@@ -464,7 +469,7 @@ function foldTogether(items: LogRow[]): LogRow[] {
     if (before) kept.set(before.externalId, { ...secondReading(before, i), externalId: before.externalId })
     else {
       kept.set(i.externalId, i)
-      index.add({ id: i.externalId, title: i.title, authors: i.authors, isbn: i.isbn ?? null })
+      index.add({ ...i, id: i.externalId, isbn: i.isbn ?? null })
     }
   }
   return [...kept.values()]
